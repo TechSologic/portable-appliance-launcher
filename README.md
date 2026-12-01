@@ -46,7 +46,7 @@ Use the filesystem UUID and definition digest printed together by `scan` for the
 
 Use **Ctrl+]** to leave the guest's serial console. Wait for the safe-removal message before disconnecting the drive. A guest that shuts itself down is also released by the lifecycle monitor. If the drive disconnects during use, run `appliance status`, inspect the disk offline and use `appliance acknowledge-fault` after recovery.
 
-The initial disk interface supports one to eight explicitly typed VirtIO VMDKs, including files in subdirectories. The supported machine types are `pc-i440fx-10.0` and `pc-q35-10.0`. For a UEFI guest, use `<os firmware="efi">` and include `<nvram>firmware-vars.fd</nvram>` within it. Supply the appliance's matching 4 MiB OVMF-layout variable store. Keep that file with the disks on every move.
+The initial disk interface supports one to eight explicitly typed VirtIO VMDKs, including files in subdirectories. The supported machine types are `pc-i440fx-10.0` and `pc-q35-10.0`. For a UEFI guest, use `<os firmware="efi">` and include `<nvram>firmware-vars.fd</nvram>` within it. For a new UEFI appliance, copy Debian's `/usr/share/OVMF/OVMF_VARS_4M.fd` to the partition as `firmware-vars.fd` once. For an existing appliance, use its populated variables file from the same OVMF layout. Keep that file with the disks on every move.
 
 ## Networking
 
