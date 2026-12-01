@@ -44,6 +44,14 @@ Use `appliance-net status` to view interface state and default routes. Ethernet 
 
 On Debian 13 with `qemu-utils`, `python3-defusedxml`, `libvirt-clients` and `libxml2-utils` installed, run `python3 tests/test_definition.py` to check the portable XML contract against real VMDKs and the libvirt schema.
 
+To boot the built ISO and test USB discovery, install `qemu-system-x86`, `qemu-utils`, `python3-pexpect`, `fdisk` and `e2fsprogs` on a Linux test host with access to `/dev/kvm`, then run:
+
+```sh
+python3 tests/boot_image.py dist/BUILD_DIRECTORY/portable-appliance-launcher-amd64.hybrid.iso
+```
+
+The test boots the BIOS image twice. It attaches an emulated USB SSD at boot and after boot, checks that the local console requires a password, verifies discovery and rejection of an unapproved digest, and compares the internal control disk byte-for-byte after shutdown.
+
 Use disposable data for development testing. Physical portability, Wi-Fi adapter coverage and the production verified-boot chain require validation before a production release. The [design specification](docs/design.md) defines the compatibility and security acceptance criteria.
 
 ## License
