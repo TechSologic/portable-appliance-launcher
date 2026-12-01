@@ -64,7 +64,7 @@ python3 tests/boot_image.py dist/BUILD_DIRECTORY/portable-appliance-launcher-amd
 
 The test boots the BIOS image four times. It attaches an emulated USB SSD or removable flash drive at boot and after boot. It checks console authentication, rejects an unapproved digest, ignores alternate, nested and symlinked definitions on another USB drive, and compares the internal control disk byte-for-byte after shutdown.
 
-To test network failover, run `python3 tests/boot_network.py PATH_TO_ISO` on the same test host. The disposable launcher VM installs access-point tools into RAM from the Debian repositories and uses two simulated radios to establish WPA2, resolve a test hostname, switch routes on cable removal and reconnection, and clear its Wi-Fi profile.
+To test network failover, run `python3 tests/boot_network.py PATH_TO_ISO` on the same test host. The disposable launcher VM installs access-point tools into RAM from the Debian repositories and uses the interactive `appliance-net wifi` command with two simulated radios to establish WPA2, resolve a test hostname, switch routes on cable removal and reconnection, and clear its Wi-Fi profile.
 
 To exercise the guest lifecycle, run the following on a test host that supports nested KVM. Use the fixture directory and password file from the disposable appliance instructions.
 

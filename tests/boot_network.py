@@ -3,6 +3,7 @@ import argparse
 from pathlib import Path
 import secrets
 import tempfile
+import time
 
 from boot_image import boot, guest_command, qmp
 
@@ -25,7 +26,20 @@ def test_routes(vm, monitor):
                       "--pid-file=/run/test-ap-dnsmasq.pid")
     guest_command(vm, "for i in $(seq 1 10); do nmcli -t -f SSID dev wifi list --rescan yes ifname wlan0 | "
                       "grep -Fxq Launcher-Test && break; sleep 1; done; "
-                      f"nmcli -w 45 device wifi connect Launcher-Test password {password} ifname wlan0")
+                      "nmcli -t -f SSID dev wifi list ifname wlan0 | grep -Fx Launcher-Test")
+    vm.sendline("TERM=linux appliance-net wifi")
+    vm.expect_exact("Launcher-Test")
+    # The only access point is the last entry, below the wired connection.
+    for _ in range(5):
+        vm.send("\x1b[B")
+        time.sleep(0.1)
+    vm.send("\r")
+    vm.expect(r"(?i)password")
+    vm.send(password + "\r")
+    vm.expect_exact("Deactivate", timeout=45)
+    vm.send("\x1b")
+    vm.expect(r"root@portable-launcher[^\r\n]+#")
+    guest_command(vm, 'test "$(nmcli -g GENERAL.CONNECTION device show wlan0)" = Launcher-Test')
     guest_command(vm, "test -n \"$(ip -4 route show default | grep 'dev wlan0')\" && "
                       "wired=$(ip -4 route get 198.51.100.1 | sed -n 's/.* dev \\([^ ]*\\).*/\\1/p') && "
                       "test -n \"$wired\" && test \"$wired\" != wlan0")
