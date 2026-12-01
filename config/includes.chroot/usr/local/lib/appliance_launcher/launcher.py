@@ -22,6 +22,7 @@ STATE = RUN / "session.json"
 FAULT = RUN / "fault"
 PINNED = Path("/var/lib/libvirt/images/portable-appliance")
 SYS = Path("/sys/class/block")
+VIRSH = ("virsh", "-c", "qemu:///system")
 
 
 def run(*args, **kwargs):
@@ -33,7 +34,7 @@ def output(*args):
 
 
 def virsh(*args):
-    return output("virsh", "-c", "qemu:///system", *args)
+    return output(*VIRSH, *args)
 
 
 def mounted():
@@ -210,13 +211,27 @@ def start(fsid, digest):
         if not running(session):
             cleanup()
         raise
-    print(f"Domain {identity}: {virsh('domstate', identity, '--reason')}")
+    state = active_command(identity, "domstate", "--reason") or "stopped"
+    print(f"Domain {identity}: {state}")
+
+
+def active_command(identity, command, *args):
+    # A transient domain may vanish between a successful lookup and this call.
+    result = subprocess.run([*VIRSH, command, identity, *args], text=True, capture_output=True)
+    if result.returncode == 0:
+        return result.stdout.strip()
+    if identity in virsh("list", "--uuid").splitlines():
+        raise ValueError(result.stderr.strip() or f"virsh {command} failed")
+    return None
 
 
 def running(session):
     if session["domain"] not in virsh("list", "--uuid").splitlines():
         return False
-    current = ET.fromstring(virsh("dumpxml", session["domain"]))
+    xml = active_command(session["domain"], "dumpxml")
+    if xml is None:
+        return False
+    current = ET.fromstring(xml)
     require(current.findtext("metadata/{urn:portable-appliance-launcher}session") == session["token"],
             "domain ownership changed; retaining the mounted volume")
     return True
@@ -240,14 +255,14 @@ def reconcile(action):
         if not FAULT.exists():
             FAULT.write_text("USB media lost during a session. Inspect the disk offline before acknowledging the fault.\n")
         if running(session):
-            virsh("destroy", session["domain"])
+            active_command(session["domain"], "destroy")
         print(FAULT.read_text().strip(), file=sys.stderr)
     elif action == "status":
-        state = virsh("domstate", session["domain"], "--reason") if running(session) else "stopped"
-        print(f'{session["device"]}  {session["domain"]}  {state}')
+        state = active_command(session["domain"], "domstate", "--reason") if running(session) else None
+        print(f'{session["device"]}  {session["domain"]}  {state or "stopped"}')
         return
     elif action == "stop" and running(session):
-        virsh("shutdown", session["domain"])
+        active_command(session["domain"], "shutdown")
         deadline = time.monotonic() + 90
         while running(session):
             require(time.monotonic() < deadline, "guest shutdown timed out; disk is still mounted")
