@@ -7,7 +7,7 @@ Before=umount.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/local/sbin/appliance scan
+ExecStart=/usr/local/sbin/appliance scan --automatic
 ExecStop=/usr/local/sbin/appliance stop
 TimeoutStopSec=110
 

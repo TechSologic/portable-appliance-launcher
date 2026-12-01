@@ -4,7 +4,7 @@ Boot Debian Live from one USB drive and run an existing virtual appliance from a
 
 ## Download and verify the signed ISO
 
-The signed development ISO for `v0.1.0-alpha.1` is ready for publication. Its public upload is pending. When it is available, open the release and download these three files from **Assets** into the same folder. [Project releases](https://github.com/TechSologic/portable-appliance-launcher/releases)
+The `v0.1.0-alpha.3` development ISO supports Windows NTFS appliance data drives, including drives with compressed VMDKs. Its public upload is pending. When the release is published, download these three files from **Assets** into the same folder. [Project releases](https://github.com/TechSologic/portable-appliance-launcher/releases)
 
 - `portable-appliance-launcher-amd64.hybrid.iso` — the bootable USB image.
 - `portable-appliance-launcher-amd64.hybrid.iso.asc` — the signature for that exact ISO.

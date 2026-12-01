@@ -123,11 +123,13 @@ def read_volume(part):
         run("umount", str(VOLUME))
 
 
-def scan():
+def scan(automatic=False):
     if STATE.exists():
         print("Session in progress. Use appliance status.")
         return
     for part in partitions():
+        if automatic and (RUN / f"released-{part['diskseq']}").exists():
+            continue
         if part["number"] in mounted().values():
             continue
         try:
@@ -294,13 +296,18 @@ def reconcile(action):
     if not running(session):
         cleanup(media_present=present)
         if present:
+            # Closing a writable NTFS mount can queue another USB discovery event.
+            # A reattached disk receives a new kernel disk sequence number.
+            (RUN / f"released-{session['diskseq']}").touch()
             print("Guest stopped and filesystem unmounted. Safe to remove.")
 
 
 def main():
     parser = argparse.ArgumentParser(prog="appliance")
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("scan", "status", "stop", "maintain", "acknowledge-fault"):
+    discover = commands.add_parser("scan")
+    discover.add_argument("--automatic", action="store_true", help="skip drives already released on this attachment")
+    for name in ("status", "stop", "maintain", "acknowledge-fault"):
         commands.add_parser(name)
     launch = commands.add_parser("start", help="approve and start the definition shown by scan")
     launch.add_argument("filesystem_uuid")
@@ -312,7 +319,7 @@ def main():
     with (RUN / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if args.command == "scan":
-            scan()
+            scan(automatic=args.automatic)
         elif args.command == "start":
             start(args.filesystem_uuid, args.sha256)
         elif args.command == "acknowledge-fault":
