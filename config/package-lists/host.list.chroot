@@ -17,6 +17,7 @@ firmware-atheros
 firmware-brcm80211
 qemu-system-x86
 qemu-utils
+ntfs-3g
 seabios
 ovmf
 libvirt-daemon-system

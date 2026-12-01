@@ -6,6 +6,7 @@ import ipaddress
 import json
 import os
 from pathlib import Path
+import pwd
 import re
 import shutil
 import stat
@@ -52,17 +53,19 @@ def usb_partition(entry):
     device = Path("/dev") / entry.name
     raw = output("udevadm", "info", "--query=property", "--path", str(path))
     props = dict(line.split("=", 1) for line in raw.splitlines() if "=" in line)
-    if props.get("ID_FS_TYPE") != "ext4" or props.get("ID_FS_USAGE") != "filesystem":
+    filesystem = props.get("ID_FS_TYPE")
+    if filesystem not in ("ext4", "ntfs") or props.get("ID_FS_USAGE") != "filesystem":
         return None
     fsid = props.get("ID_FS_UUID", "")
-    if not re.fullmatch(r"[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}", fsid):
+    pattern = r"[0-9A-Fa-f]{16}" if filesystem == "ntfs" else r"[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}"
+    if not re.fullmatch(pattern, fsid):
         return None
     if props.get("ID_PART_ENTRY_TYPE", "").lower() in (
         "0xef", "c12a7328-f81f-11d2-ba4b-00a0c93ec93b", "21686148-6449-6e6f-744e-656564454649",
         "0657fd6d-a4ab-43c4-84e5-0933c84b4f4f", "0x82",
     ) or int(props.get("ID_PART_ENTRY_FLAGS", "0"), 0) & 0x84:
         return None
-    return {"device": str(device), "uuid": fsid, "number": (path / "dev").read_text().strip(),
+    return {"device": str(device), "uuid": fsid, "filesystem": filesystem, "number": (path / "dev").read_text().strip(),
             "diskseq": (path.parent / "diskseq").read_text().strip()}
 
 
@@ -84,10 +87,31 @@ def mount_volume(part, readonly):
         info = os.fstat(fd)
         require(stat.S_ISBLK(info.st_mode) and f"{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}" ==
                 part["number"] and usb_partition(SYS / Path(part["device"]).name) == part, "USB device changed")
-        flags = "ro,noload" if readonly else "rw"
-        run("mount", "-n", "-i", "-c", "-t", "ext4", "-o", f"{flags},nodev,nosuid,noexec",
-            f"/proc/self/fd/{fd}", str(VOLUME), pass_fds=(fd,))
-    require(mounted().get(str(VOLUME)) == part["number"], "unexpected mounted device")
+        device = f"/proc/self/fd/{fd}"
+        flags = "nodev,nosuid,noexec"
+        if part["filesystem"] == "ntfs":
+            if not readonly:
+                volume_info = run("ntfsinfo", "-m", device, pass_fds=(fd,), capture_output=True,
+                                  env={**os.environ, "LC_ALL": "C"}).stdout
+                volume_flags = re.search(r"^\s*Volume Flags:\s*0x([0-9a-fA-F]+)\s*$", volume_info, re.M)
+                require(volume_flags and not int(volume_flags[1], 16) & 1,
+                        "NTFS volume is dirty or unreadable; check it in Windows and safely eject it")
+            qemu = pwd.getpwnam("libvirt-qemu")
+            # Use host ownership even when the drive carries its own NTFS user mapping.
+            options = (f"{'ro' if readonly else 'rw'},{flags},norecover,usermapping=/dev/null,"
+                       f"uid={qemu.pw_uid},gid={qemu.pw_gid},fmask=0177,dmask=0077,posix_nlink,streams_interface=none")
+            run("ntfs-3g", "-o", options, device, str(VOLUME), pass_fds=(fd,))
+        else:
+            access = "ro,noload" if readonly else "rw"
+            run("mount", "-n", "-i", "-c", "-t", "ext4", "-o", f"{access},{flags}", device, str(VOLUME), pass_fds=(fd,))
+        try:
+            require(mounted().get(str(VOLUME)) == part["number"]
+                    and usb_partition(SYS / Path(part["device"]).name) == part, "unexpected mounted device")
+            require(bool(os.statvfs(VOLUME).f_flag & os.ST_RDONLY) == readonly,
+                    "volume could not be mounted in the requested mode; cleanly shut down Windows and safely eject it")
+        except BaseException:
+            run("umount", str(VOLUME))
+            raise
 
 
 @contextlib.contextmanager

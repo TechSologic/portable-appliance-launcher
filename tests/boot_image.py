@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MARKER = "portable-appliance-launcher.xml"
 
 
-def appliance_disk(directory, name, files=None, invalid_marker=False):
+def appliance_disk(directory, name, files=None, invalid_marker=False, filesystem="ext4"):
     fsid = str(uuid.uuid4())
     if files is None:
         files = directory / (name + "-files")
@@ -36,9 +36,24 @@ def appliance_disk(directory, name, files=None, invalid_marker=False):
     image = directory / (name + ".raw")
     with image.open("xb") as disk:
         disk.truncate(size_mib * 1024**2)
-    subprocess.run(["sfdisk", "--quiet", str(image)], input=b"start=2048,type=83\n", check=True)
-    subprocess.run(["mkfs.ext4", "-q", "-F", "-U", fsid, "-b", "4096", "-E", "offset=1048576",
-                    "-d", str(files), str(image), str((size_mib - 1) * 256)], check=True)
+    partition_type = {"ext4": "83", "ntfs": "7"}[filesystem]
+    subprocess.run(["sfdisk", "--quiet", str(image)], input=f"start=2048,type={partition_type}\n".encode(), check=True)
+    if filesystem == "ext4":
+        subprocess.run(["mkfs.ext4", "-q", "-F", "-U", fsid, "-b", "4096", "-E", "offset=1048576",
+                        "-d", str(files), str(image), str((size_mib - 1) * 256)], check=True)
+    else:
+        part = directory / (name + ".ntfs")
+        with part.open("xb") as data:
+            data.truncate((size_mib - 1) * 1024**2)
+        subprocess.run(["mkntfs", "-q", "-Q", "-F", "-C", "-s", "512", "-p", "2048",
+                        "-H", "255", "-S", "63", str(part)], check=True)
+        for source in sorted(files.iterdir()):
+            subprocess.run(["ntfscp", "-f", str(part), str(source), "/" + source.name], check=True)
+        fsid = subprocess.check_output(["blkid", "-p", "-o", "value", "-s", "UUID", str(part)], text=True).strip()
+        with part.open("rb") as src, image.open("r+b") as dest:
+            dest.seek(1024**2)
+            shutil.copyfileobj(src, dest, 4 * 1024**2)
+        part.unlink()
     return image, fsid
 
 
@@ -69,14 +84,15 @@ def qmp(monitor, command, arguments):
                         break
 
 
-def boot(iso, directory, cold, external_media=None, definition=None, exercise=None, removable=False):
+def boot(iso, directory, cold, external_media=None, definition=None, exercise=None, removable=False,
+         host_memory=3072):
     external, fsid = external_media or appliance_disk(directory, "external")
     internal, internal_id = appliance_disk(directory, "internal")
     decoy, decoy_id = appliance_disk(directory, "decoy", invalid_marker=True)
     control_hash = hashlib.sha256(internal.read_bytes()).digest()
     monitor = directory / "monitor"
     host_mac = "52:54:00:16:24:35" if cold else "52:54:00:16:24:46"
-    args = ["-enable-kvm", "-cpu", "host", "-machine", "q35" if cold else "pc", "-m", "3072", "-smp", "2",
+    args = ["-enable-kvm", "-cpu", "host", "-machine", "q35" if cold else "pc", "-m", str(host_memory), "-smp", "2",
             "-no-reboot", "-display", "none", "-serial", "stdio",
             "-qmp", f"unix:{monitor},server=on,wait=off",
             "-device", "qemu-xhci", "-nic", f"user,id=uplink,model=e1000,mac={host_mac}",
@@ -117,7 +133,7 @@ def boot(iso, directory, cold, external_media=None, definition=None, exercise=No
         guest_command(vm, "for i in $(seq 1 20); do test -b /dev/disk/by-uuid/" + fsid +
                       " && break; sleep 1; done; udevadm settle")
         found = guest_command(vm, "appliance scan")
-        matches = re.findall(r"(/dev/\S+)\s+([0-9a-f-]{36})\s+([a-f0-9]{64})", found)
+        matches = re.findall(r"(/dev/\S+)\s+([0-9A-Fa-f-]+)\s+([a-f0-9]{64})", found)
         expected_digest = hashlib.sha256((definition or ROOT / "examples" / MARKER).read_bytes()).hexdigest()
         if len(matches) != 1 or matches[0][1:] != (fsid, expected_digest) or internal_id in found or decoy_id in found:
             raise RuntimeError("unexpected appliance candidates:\n" + found)
