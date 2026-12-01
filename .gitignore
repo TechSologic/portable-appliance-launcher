@@ -1,2 +1,4 @@
 /dist/
 __pycache__/
+portable-test-appliance.*/
+/test-password
