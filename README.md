@@ -2,7 +2,28 @@
 
 Boot Debian Live from one USB drive and run an existing virtual appliance from an ext4 partition on USB storage. The guest runs under KVM and libvirt and writes directly to its VMDK. After shutting down the guest, you can move the drives to another compatible x86-64 computer and boot the same appliance.
 
-## Build the development image
+## Download and verify the signed ISO
+
+The signed development ISO for `v0.1.0-alpha.1` is ready for publication. Its public upload is pending. When it is available, open the release and download these three files from **Assets** into the same folder. [Project releases](https://github.com/TechSologic/portable-appliance-launcher/releases)
+
+- `portable-appliance-launcher-amd64.hybrid.iso` — the bootable USB image.
+- `portable-appliance-launcher-amd64.hybrid.iso.asc` — the signature for that exact ISO.
+- `release-key.asc` — the public signing key. A copy is also available in [the source repository](keys/release-key.asc).
+
+With GnuPG installed, open a terminal in the download folder and run `gpg --show-keys --with-fingerprint release-key.asc`. Check that it shows one primary key and that its full fingerprint matches the project fingerprint below. On a first download, confirm this fingerprint through a trusted copy of the project documentation or with the maintainer.
+
+```text
+EFDA 60AD BAFB 1249 52D4  523A 2832 B3F4 5429 3693
+```
+
+```sh
+gpg --dearmor --output launcher-release.gpg release-key.asc
+gpgv --keyring ./launcher-release.gpg portable-appliance-launcher-amd64.hybrid.iso.asc portable-appliance-launcher-amd64.hybrid.iso
+```
+
+After `gpgv` reports **Good signature** from **Portable Appliance Launcher Release Signing** and exits successfully, continue to [Create a bootable USB](#create-a-bootable-usb). If verification fails, stop before flashing and download the files again.
+
+## Build from source (optional)
 
 Use a dedicated Debian 13 amd64 VM with internet access, at least 20 GiB of free disk space and a Git checkout of this repository. From the checkout, run:
 
@@ -12,13 +33,13 @@ sudo apt-get install live-build debootstrap xorriso squashfs-tools dosfstools mt
 sudo ./build.sh
 ```
 
-The script prints the artifact directory under `dist/`. It contains the BIOS/UEFI hybrid ISO, installed package versions, build information and `SHA256SUMS`. Run `sha256sum -c SHA256SUMS` in that directory. To sign the manifest, provide a GnuPG signing key accessible to the build user through `SIGNING_KEY`. Verify the detached signature with your independently trusted public key. A dedicated builder can reuse a root-owned live-build cache directory through `LIVE_BUILD_CACHE`.
+The script prints the artifact directory under `dist/`. It contains the BIOS/UEFI hybrid ISO, installed package versions, build information and `SHA256SUMS`. Run `sha256sum -c SHA256SUMS` in that directory. A dedicated builder can reuse a root-owned live-build cache directory through `LIVE_BUILD_CACHE`. Maintainers can sign an existing tested build on a separate signing machine or select a build-time key with `SIGNING_KEY`. [Release instructions](docs/releases.md)
 
 ## Create a bootable USB
 
 Use a spare USB flash drive larger than the ISO. **Flashing erases the entire selected drive.** Unplug the appliance data drive containing your VMDK before you begin. You can test the launcher with just the boot USB.
 
-1. On the Debian builder, open the artifact directory printed by `./build.sh`. Run `sha256sum -c SHA256SUMS` and check that every file reports `OK`. The file to flash is `portable-appliance-launcher-amd64.hybrid.iso`. If you will write the USB on another computer, copy the ISO there first.
+1. On the computer that will write the USB, locate the verified `portable-appliance-launcher-amd64.hybrid.iso`. For a downloaded image, use the signature check above. For a local build, use the ISO in the artifact directory printed by `./build.sh`.
 2. Plug in the spare USB and open balenaEtcher on the computer that will write it. Etcher is available for Windows, macOS and Linux. [Download balenaEtcher](https://etcher.balena.io/).
 3. Choose **Flash from file** and open the ISO. Choose **Select target** and match the USB drive by its name and capacity. Choose **Flash!** and wait for writing and validation to finish. If the operating system offers to format the drive afterward, cancel that prompt and safely eject the USB.
 4. Plug the boot USB into the target x86-64 PC. Power it on, open its one-time boot menu and select the USB drive. If the menu offers a UEFI entry for the drive, choose it. Let the default launcher entry start.

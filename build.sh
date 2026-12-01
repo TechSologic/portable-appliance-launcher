@@ -60,11 +60,12 @@ cp chroot.packages.live "$stage/packages.txt"
     dpkg-query -W live-build debootstrap squashfs-tools xorriso
 } > "$stage/build.txt"
 (cd "$stage" && sha256sum "$image" packages.txt build.txt >SHA256SUMS && sha256sum --check SHA256SUMS)
-if [[ -n ${SIGNING_KEY:-} ]]; then
-    gpg --batch --local-user "$SIGNING_KEY" --detach-sign --armor "$stage/SHA256SUMS"
-    gpg --verify "$stage/SHA256SUMS.asc" "$stage/SHA256SUMS"
-fi
 release="$repo/dist/$(basename "$workspace")"
-chmod 755 "$stage"
-mv -T "$stage" "$release"
+if [[ -n ${SIGNING_KEY:-} ]]; then
+    "$repo/scripts/sign-release.sh" "$stage" "$release"
+    rm -r -- "$stage"
+else
+    chmod 755 "$stage"
+    mv -T "$stage" "$release"
+fi
 echo "Artifacts: $release"
