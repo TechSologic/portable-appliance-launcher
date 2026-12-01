@@ -8,6 +8,12 @@ import time
 from boot_image import boot, guest_command, qmp
 
 
+def wait_for_access_point(vm):
+    guest_command(vm, "for i in $(seq 1 20); do nmcli -t -f SSID device wifi list --rescan yes ifname wlan0 | "
+                      "grep -Fxq Launcher-Test && break; sleep 1; done; "
+                      "nmcli -t -f SSID device wifi list ifname wlan0 | grep -Fx Launcher-Test")
+
+
 def test_routes(vm, monitor):
     vm.timeout = 180
     guest_command(vm, "apt-get -qq update >/run/network-test-install.log 2>&1 && "
@@ -24,9 +30,14 @@ def test_routes(vm, monitor):
                       "ip netns exec test-ap dnsmasq --interface=wlan1 --bind-interfaces --no-resolv "
                       "--dhcp-range=192.0.2.10,192.0.2.20,255.255.255.0,1h --address=/wifi-probe.test/192.0.2.1 "
                       "--pid-file=/run/test-ap-dnsmasq.pid")
-    guest_command(vm, "for i in $(seq 1 10); do nmcli -t -f SSID dev wifi list --rescan yes ifname wlan0 | "
-                      "grep -Fxq Launcher-Test && break; sleep 1; done; "
-                      "nmcli -t -f SSID dev wifi list ifname wlan0 | grep -Fx Launcher-Test")
+    wait_for_access_point(vm)
+    guest_command(vm, "nmcli connection add type wifi ifname wlan0 con-name stale-test ssid Launcher-Test "
+                      "connection.autoconnect no wifi-sec.key-mgmt wpa-psk wifi-sec.psk incorrect-test-password")
+    guest_command(vm, "nmcli --wait 90 connection up stale-test >/run/stale-wifi.log 2>&1; "
+                      "test \"$?\" = 4 && ! nmcli -t -f NAME connection show --active | grep -Fxq stale-test")
+    guest_command(vm, "journalctl -b -u wpa_supplicant --no-pager | grep -F 'reason=WRONG_KEY' && "
+                      "appliance-net reset && ! nmcli -t -f NAME connection show | grep -Fxq stale-test")
+    wait_for_access_point(vm)
     vm.sendline("TERM=linux appliance-net wifi")
     vm.expect_exact("Launcher-Test")
     # The only access point is the last entry, below the wired connection.
@@ -51,6 +62,10 @@ def test_routes(vm, monitor):
         if not up:
             guest_command(vm, "getent ahostsv4 wifi-probe.test | grep -F 192.0.2.1 && "
                               "ping -c1 -W3 wifi-probe.test")
+    guest_command(vm, 'nmcli device disconnect "$wired" && '
+                      'ip -4 route get 198.51.100.1 | grep -F "dev wlan0 " && '
+                      'ping -c1 -W3 wifi-probe.test')
+    guest_command(vm, 'nmcli device connect "$wired" && ip -4 route get 198.51.100.1 | grep -F "dev $wired "')
     guest_command(vm, "appliance-net reset && ! nmcli -t -f TYPE connection show | grep -Eq 'wireless|wifi'")
 
 
@@ -64,4 +79,4 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="launcher-network-") as work:
         directory = Path(work)
         boot(iso, directory, True, exercise=lambda vm, fsid, digest: test_routes(vm, directory / "monitor"))
-    print("WPA2, cable loss and recovery, Wi-Fi DNS, and runtime profile reset passed.", flush=True)
+    print("WPA2 credential recovery, cable failover, manual Wi-Fi selection, DNS and reset passed.", flush=True)

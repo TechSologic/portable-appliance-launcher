@@ -52,6 +52,8 @@ The initial disk interface supports one to eight explicitly typed VirtIO VMDKs, 
 
 Use `appliance-net status` to view interface state and default routes. Ethernet has the preferred route. Use `appliance-net wifi` to select a wireless network at the console. If settings fail following a hardware change, `appliance-net reset` clears the running Wi-Fi profiles and restarts network selection. Settings are volatile. The guest uses the host's libvirt NAT network.
 
+If Wi-Fi rejects a saved password, run `appliance-net reset`, reopen `appliance-net wifi` and enter the current password. If Ethernet has a link and a default route but its upstream connection fails, connect Wi-Fi first. Find the wired interface name with `appliance-net status`, then run `nmcli device disconnect WIRED_INTERFACE` to use Wi-Fi while the cable stays connected. Run `nmcli device connect WIRED_INTERFACE` to restore wired preference.
+
 ## Tests and release status
 
 On Debian 13 with `qemu-utils`, `ovmf`, `python3-defusedxml`, `libvirt-clients` and `libxml2-utils` installed, run `python3 -m unittest discover -s tests -p 'test_*.py'` to check the portable XML contract against real VMDKs, the libvirt schema and transient-domain cleanup.
