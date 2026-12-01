@@ -2,7 +2,7 @@
 Description=Set the local root password for this boot
 Before=getty-pre.target
 Wants=getty-pre.target
-After=systemd-remount-fs.service
+After=systemd-remount-fs.service appliance-lifecycle.service
 
 [Service]
 Type=oneshot

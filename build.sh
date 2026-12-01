@@ -28,7 +28,7 @@ if [[ -n ${LIVE_BUILD_CACHE:-} ]]; then
     flock 9
     ln -s "$cache" cache
 fi
-cmdline="boot=live nopersistence noresume systemd.gpt_auto=0 systemd.swap=0"
+cmdline="boot=live noautologin quiet nopersistence noresume systemd.gpt_auto=0 systemd.swap=0"
 lb config --ignore-system-defaults --distribution trixie --architecture amd64 \
     --binary-image iso-hybrid --bootloaders "syslinux grub-efi" \
     --image-name portable-appliance-launcher --iso-volume PAL_LIVE \
