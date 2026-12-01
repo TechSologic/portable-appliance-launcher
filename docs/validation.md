@@ -1,5 +1,38 @@
 # Development image validation
 
+## v0.1.0-alpha.3
+
+The NTFS release was rebuilt on Debian 13 from source commit `22dd0a7b6a72002178f36b434ff84f2d0c896094`. The 530,579,456-byte ISO has SHA-256 `0de29bdd80549a0464db56c5c19b5f3240e1477f2815a44beb0336fbb4e28d83`.
+
+- Read-only scans discovered compressed NTFS appliance files at boot and on hot-plug. Dirty and hibernated test volumes refused writes and retained their original hashes.
+- All four ext4 boot and hot-plug tests passed for USB flash drives and USB SSDs. Internal control disks retained their original hashes.
+- The default UEFI boot entry reached the password prompt on VGA. The operator logged in, verified AppArmor was active and powered off. All nine definition and lifecycle unit tests passed.
+- On a simulated Intel VMX host, the release ISO used its own KVM and libvirt to boot a small guest twice from a compressed NTFS VMDK. The guest wrote a marker on the first boot and read it back on the second. Both QEMU processes ran as `libvirt-qemu`, held an open `/dev/kvm` and had an enforcing per-domain AppArmor profile. Both shutdowns released the mount.
+- A Flatcar UEFI appliance booted from a compressed NTFS VMDK. It reached its serial login and exposed its guest screen through local libvirt. QEMU ran as a non-root user under its enforcing AppArmor profile. This test ran the launcher under hardware KVM and used software CPU emulation for the inner guest.
+- After guest shutdown, a repeated systemd discovery event left the released drive unmounted. An explicit operator scan still found it. Disconnecting and reconnecting the emulated USB assigned a fresh kernel disk sequence number and restored automatic discovery. Offline inspection found clean NTFS, unchanged XML and a first-boot machine ID inside the VMDK.
+- The project release key signed the ISO, its checksum manifest and the source tag. Both detached signatures verified against the tracked public key in a fresh keyring. The ISO, package list and build manifest all matched their checksums. A one-byte change to an ISO copy produced a bad signature.
+
+## v0.1.0-alpha.2
+
+The Debian 13 amd64 ISO built on 1 December 2026 from source commit `493fe8486ff33ab9432279be0e9802c0d549c361` has SHA-256 `67ef43855b9be936243098c516840f8675a3a030c24337c71537b0687389ee82`.
+
+A full guest shutdown exposed a race in this candidate. After the writable NTFS mount closed, systemd ran the USB discovery service and briefly reopened the same drive read-only after the launcher had confirmed safe removal. The journal recorded the device name, read-only mount and subsequent unmount. This image was kept local.
+
+| Check | Observation |
+|---|---|
+| NTFS discovery | The previous release skipped the Windows-formatted test volume. This release discovered compressed appliance files on NTFS at boot and on hot-plug. The volume matched its original byte-for-byte hash after read-only scanning. |
+| Windows recovery states | The launcher refused to launch from dirty and hibernated NTFS fixtures. Both volumes matched their original hashes after the test. |
+| Existing USB support | All four ext4 combinations passed, covering USB SSDs and removable flash drives attached at boot or after boot. Each internal control disk retained its original hash. |
+| UEFI host boot | The default boot entry reached the local VGA login, accepted the test password and powered off with AppArmor enforcing. |
+| UEFI guest on compressed NTFS | A Flatcar QEMU guest reached its serial login under libvirt with a non-root QEMU process and an enforcing per-domain AppArmor profile. After shutdown, offline inspection found clean NTFS, unchanged launcher XML and a newly initialized machine ID inside the written VMDK. The launcher ran under hardware KVM. A test-only wrapper in its RAM filesystem selected software CPU emulation for this guest. |
+| Guest hardware acceleration | The same pristine Flatcar appliance booted on first-level hardware KVM, processed its first-boot configuration and accepted an ACPI shutdown. A second boot reached the private guest console and started its preloaded container. The tests used isolated networking. |
+| NTFS writes under launcher KVM | On a simulated Intel VMX host, the ISO ran a small guest under libvirt with an open `/dev/kvm` and an enforcing AppArmor profile. The guest wrote a marker, powered off, read that marker after a second launch and powered off again. Both stops released the USB mount. |
+| Release signatures | A fresh keyring containing the project's tracked public key verified the detached signatures for the ISO and checksum manifest. All three manifest entries matched. Flipping one byte of an ISO copy caused verification to fail. |
+
+These trials used virtual USB devices. Physical PC boot and physical Wi-Fi adapter coverage are still pending.
+
+## v0.1.0-alpha.1
+
 These trials used disposable virtual machines and disk images on 1 December 2026. The final test ISO came from source commit `4a4ec7f` and had SHA-256 `2716b2c839fbf8ca2a306f4ec73b4279091adbcb548a9753b97926d2234804fa`. The same Debian 13 generic cloud image supplied the guest for the BIOS and UEFI trials. The test appliance builder converted its system disk to a standalone writable VMDK and added a second VMDK with the initial guest configuration.
 
 | Check | Observation |
