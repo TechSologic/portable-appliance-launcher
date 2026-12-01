@@ -20,6 +20,18 @@ The script prints the artifact directory under `dist/`. It contains the BIOS/UEF
 2. Place the [example definition](examples/portable-appliance-launcher.xml) at the root of the partition under the exact name `portable-appliance-launcher.xml`. Use the existing appliance's UUID, MAC, disk order and boot mode when moving it. Generate distinct identifiers for each new appliance. Adjust RAM and vCPU counts to fit the host. The example needs a BIOS guest with a VirtIO boot disk and a serial console.
 3. Boot the ISO on a test machine that exposes hardware virtualization. For a physical trial, write the hybrid ISO to a dedicated boot USB using a disk-image writer and check the selected device before confirming. Connect the data drive before or after boot. Set a local root password at the console and log in as `root`. The password and host configuration last for this boot.
 
+### Disposable Debian test appliance
+
+If you need a guest for a portability trial, use a verified Debian 13 `genericcloud-amd64.qcow2` image. On a Linux machine with `qemu-utils`, `genisoimage`, `openssl` and `python3`, run the fixture builder from a directory with room for the converted image:
+
+```sh
+umask 077
+openssl rand -hex 16 > test-password
+/path/to/launcher/tests/make-test-appliance.sh debian-13-genericcloud-amd64.qcow2 test-password
+```
+
+Copy the three files in the printed directory to the test appliance partition. Keep `test-password` on the test operator's machine. Log in to the guest serial console as `operator` with that password. Run `cat /var/lib/portable-test-marker` and record the value. After stopping the guest and moving its storage to another launcher, the same value and guest UUID should be present. The guest reports its marker and default route in `journalctl -bu test-appliance-marker`.
+
 ## Run the guest
 
 ```sh
@@ -42,7 +54,7 @@ Use `appliance-net status` to view interface state and default routes. Ethernet 
 
 ## Tests and release status
 
-On Debian 13 with `qemu-utils`, `python3-defusedxml`, `libvirt-clients` and `libxml2-utils` installed, run `python3 tests/test_definition.py` to check the portable XML contract against real VMDKs and the libvirt schema.
+On Debian 13 with `qemu-utils`, `ovmf`, `python3-defusedxml`, `libvirt-clients` and `libxml2-utils` installed, run `python3 tests/test_definition.py` to check the portable XML contract against real VMDKs and the libvirt schema.
 
 To boot the built ISO and test USB discovery, install `qemu-system-x86`, `qemu-utils`, `python3-pexpect`, `fdisk` and `e2fsprogs` on a Linux test host with access to `/dev/kvm`, then run:
 

@@ -83,7 +83,8 @@ def check_vmdk(handle, basename):
             require(key in ("version", "CID", "parentCID", "createType", "encoding"),
                     "unknown VMDK descriptor key")
         values[key] = value
-    require(values.get("version") == "1" and re.fullmatch("[0-9a-fA-F]{8}", values.get("CID", ""))
+    # QEMU may omit leading zeroes when it updates the 32-bit CID on a write.
+    require(values.get("version") == "1" and re.fullmatch("[0-9a-fA-F]{1,8}", values.get("CID", ""))
             and values.get("createType") == '"monolithicSparse"' and values.get("parentCID") == "ffffffff"
             and values.get("encoding", '"UTF-8"') == '"UTF-8"', "expected standalone monolithicSparse VMDK")
     require(len(extents) == 1 and re.fullmatch(

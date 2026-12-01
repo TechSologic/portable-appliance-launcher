@@ -1,4 +1,5 @@
 import hashlib
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -35,6 +36,40 @@ class PortableDefinitionTests(unittest.TestCase):
         self.assertEqual(ET.fromstring(runtime).find("devices/disk/source").get("file"),
                          "/var/lib/libvirt/images/test/disk-0/system.vmdk")
         self.assertEqual((self.volume / MARKER).read_bytes(), self.xml)
+
+    def test_uefi_firmware_and_variables(self):
+        firmware = Path("/usr/share/OVMF/OVMF_VARS_4M.fd")
+        variables = self.volume / "firmware-vars.fd"
+        variables.write_bytes(firmware.read_bytes())
+        xml = self.xml.replace(b"<os>", b'<os firmware="efi">').replace(
+            b"</os>", b"<nvram>firmware-vars.fd</nvram></os>")
+        runtime, _, _, _ = self.compile(xml)
+        parsed = ET.fromstring(runtime)
+        self.assertEqual(parsed.findtext("os/nvram"), "/var/lib/libvirt/images/test/firmware-vars.fd")
+        self.assertEqual(parsed.findtext("os/loader"), "/usr/share/OVMF/OVMF_CODE_4M.fd")
+        result = self.volume / "runtime.xml"
+        result.write_bytes(runtime)
+        subprocess.run(["virt-xml-validate", str(result), "domain"], check=True)
+        variables.write_bytes(b"incomplete")
+        with self.assertRaisesRegex(ValueError, "UEFI variables"):
+            self.compile(xml)
+
+    def test_qemu_content_id_after_guest_write(self):
+        disk = self.volume / "system.vmdk"
+        with disk.open("r+b") as handle:
+            handle.seek(512)
+            descriptor = handle.read(512)
+            for cid, allowed in ((b"816e9b5", True), (b"0", True), (b"100000000", False), (b"", False)):
+                with self.subTest(cid=cid):
+                    rewritten = re.sub(rb"(?m)^CID=[0-9a-fA-F]+$", b"CID=" + cid, descriptor)
+                    handle.seek(512)
+                    handle.write(rewritten[:512].ljust(512, b"\0"))
+                    handle.flush()
+                    if allowed:
+                        self.compile(self.xml)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "expected standalone"):
+                            self.compile(self.xml)
 
     def test_disk_subdirectory(self):
         (self.volume / "disks").mkdir()
