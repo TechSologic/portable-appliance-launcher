@@ -54,7 +54,7 @@ Use `appliance-net status` to view interface state and default routes. Ethernet 
 
 ## Tests and release status
 
-On Debian 13 with `qemu-utils`, `ovmf`, `python3-defusedxml`, `libvirt-clients` and `libxml2-utils` installed, run `python3 tests/test_definition.py` to check the portable XML contract against real VMDKs and the libvirt schema.
+On Debian 13 with `qemu-utils`, `ovmf`, `python3-defusedxml`, `libvirt-clients` and `libxml2-utils` installed, run `python3 -m unittest discover -s tests -p 'test_*.py'` to check the portable XML contract against real VMDKs, the libvirt schema and transient-domain cleanup.
 
 To boot the built ISO and test USB discovery, install `qemu-system-x86`, `qemu-utils`, `python3-pexpect`, `fdisk` and `e2fsprogs` on a Linux test host with access to `/dev/kvm`, then run:
 
@@ -62,9 +62,19 @@ To boot the built ISO and test USB discovery, install `qemu-system-x86`, `qemu-u
 python3 tests/boot_image.py dist/BUILD_DIRECTORY/portable-appliance-launcher-amd64.hybrid.iso
 ```
 
-The test boots the BIOS image twice. It attaches an emulated USB SSD at boot and after boot, checks that the local console requires a password, verifies discovery and rejection of an unapproved digest, and compares the internal control disk byte-for-byte after shutdown.
+The test boots the BIOS image four times. It attaches an emulated USB SSD or removable flash drive at boot and after boot. It checks console authentication, rejects an unapproved digest, ignores alternate, nested and symlinked definitions on another USB drive, and compares the internal control disk byte-for-byte after shutdown.
 
-Use disposable data for development testing. Physical portability, Wi-Fi adapter coverage and the production verified-boot chain require validation before a production release. The [design specification](docs/design.md) defines the compatibility and security acceptance criteria.
+To test network failover, run `python3 tests/boot_network.py PATH_TO_ISO` on the same test host. The disposable launcher VM installs access-point tools into RAM from the Debian repositories and uses two simulated radios to establish WPA2, resolve a test hostname, switch routes on cable removal and reconnection, and clear its Wi-Fi profile.
+
+To exercise the guest lifecycle, run the following on a test host that supports nested KVM. Use the fixture directory and password file from the disposable appliance instructions.
+
+```sh
+python3 tests/boot_appliance.py dist/BUILD_DIRECTORY/portable-appliance-launcher-amd64.hybrid.iso ./portable-test-appliance.FIXTURE ./test-password
+```
+
+The test boots two launcher VMs with different chipsets and Ethernet MACs. It moves a temporary copy of the same appliance storage between them, checks its guest password, UUID, MAC and persistent marker, and requests a unique value from a loopback-only HTTP server through guest NAT. Each host must confirm safe removal. The original fixture stays available for another test.
+
+Use disposable data for development testing. See the [VM validation record](docs/validation.md) for measured results and the [design specification](docs/design.md) for the production acceptance criteria.
 
 ## License
 

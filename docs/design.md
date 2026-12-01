@@ -1,6 +1,7 @@
 # Portable Virtual Appliance Launcher
 **Design and development specification**  
-Version 0.4 • 1 December 2026 • Architecture baseline / implementation pending  
+Version 0.4 • 1 December 2026 • Architecture baseline
+
 First implementation session: 1 December 2026
 
 ## 1. Purpose and design decisions
