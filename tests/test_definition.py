@@ -30,6 +30,9 @@ class PortableDefinitionTests(unittest.TestCase):
         self.assertEqual(definition_bytes(self.volume), (self.xml, hashlib.sha256(self.xml).hexdigest()))
         runtime, identity, ram, cores = self.compile(self.xml)
         self.assertEqual((identity, ram, cores), ("82bed8d5-cc7b-47e2-af2b-ff209e1d10c1", 4096, 2))
+        devices = ET.fromstring(runtime).find("devices")
+        self.assertEqual(devices.find("video/model").get("type"), "vga")
+        self.assertIsNone(devices.find("graphics"))
         out = self.volume / "runtime.xml"
         out.write_bytes(runtime)
         subprocess.run(["virt-xml-validate", str(out), "domain"], check=True)

@@ -188,6 +188,9 @@ def compile_domain(root, xml, pinned, bind_file):
     require(re.fullmatch(r"(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}", mac) and
             not int(mac[:2],16) & 1 and mac != "00:00:00:00:00:00", "invalid MAC address")
     require(leaf(devices, "console", ("type",)).attrib == {"type": "pty"}, "expected a PTY console")
+    # Some BIOS guests require VGA at boot even when operated over serial.
+    # Leave graphics backends disabled so this adds no display listener.
+    ET.SubElement(ET.SubElement(devices, "video"), "model", type="vga")
     ET.SubElement(ET.SubElement(domain, "features"), "acpi")
     cpu = ET.SubElement(domain, "cpu", mode="custom", match="exact")
     ET.SubElement(cpu, "model", fallback="forbid").text = "qemu64"
