@@ -14,11 +14,21 @@ sudo ./build.sh
 
 The script prints the artifact directory under `dist/`. It contains the BIOS/UEFI hybrid ISO, installed package versions, build information and `SHA256SUMS`. Run `sha256sum -c SHA256SUMS` in that directory. To sign the manifest, provide a GnuPG signing key accessible to the build user through `SIGNING_KEY`. Verify the detached signature with your independently trusted public key. A dedicated builder can reuse a root-owned live-build cache directory through `LIVE_BUILD_CACHE`.
 
+## Create a bootable USB
+
+Use a spare USB flash drive larger than the ISO. **Flashing erases the entire selected drive.** Unplug the appliance data drive containing your VMDK before you begin. You can test the launcher with just the boot USB.
+
+1. On the Debian builder, open the artifact directory printed by `./build.sh`. Run `sha256sum -c SHA256SUMS` and check that every file reports `OK`. The file to flash is `portable-appliance-launcher-amd64.hybrid.iso`. If you will write the USB on another computer, copy the ISO there first.
+2. Plug in the spare USB and open balenaEtcher on the computer that will write it. Etcher is available for Windows, macOS and Linux. [Download balenaEtcher](https://etcher.balena.io/).
+3. Choose **Flash from file** and open the ISO. Choose **Select target** and match the USB drive by its name and capacity. Choose **Flash!** and wait for writing and validation to finish. If the operating system offers to format the drive afterward, cancel that prompt and safely eject the USB.
+4. Plug the boot USB into the target x86-64 PC. Power it on, open its one-time boot menu and select the USB drive. If the menu offers a UEFI entry for the drive, choose it. Let the default launcher entry start.
+5. At the console, set the password for this boot and log in as `root`. Reaching the shell confirms that the USB booted. To run an appliance, connect its separate data drive and run `appliance scan`.
+
 ## Prepare a test appliance
 
 1. Use an ext4 partition on an external USB flash drive or USB SSD. Copy an existing **offline, standalone, writable monolithicSparse VMDK** onto it as `system.vmdk`. The filename in its embedded extent descriptor must match the file on disk. Keep the original appliance backup.
 2. Place the [example definition](examples/portable-appliance-launcher.xml) at the root of the partition under the exact name `portable-appliance-launcher.xml`. Use the existing appliance's UUID, MAC, disk order and boot mode when moving it. Generate distinct identifiers for each new appliance. Adjust RAM and vCPU counts to fit the host. The example needs a BIOS guest with a VirtIO boot disk and a serial console.
-3. Boot the ISO on a test machine that exposes hardware virtualization. For a physical trial, write the hybrid ISO to a dedicated boot USB using a disk-image writer and check the selected device before confirming. Connect the data drive before or after boot. Set a local root password at the console and log in as `root`. The password and host configuration last for this boot.
+3. Boot the launcher on a machine with hardware virtualization enabled. You can connect the prepared data drive before or after boot.
 
 ### Disposable Debian test appliance
 
