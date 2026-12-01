@@ -1,0 +1,7 @@
+[Unit]
+Description=Release a stopped appliance or handle a disconnected drive
+After=appliance-lifecycle.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/appliance maintain

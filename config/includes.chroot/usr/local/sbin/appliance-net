@@ -1,0 +1,25 @@
+#!/bin/bash
+set -euo pipefail
+case "${1:-status}" in
+    status)
+        nmcli device status
+        ip route show default
+        ip -6 route show default
+        ;;
+    wifi)
+        exec nmtui-connect
+        ;;
+    reset)
+        # Connection profiles and credentials live in the RAM overlay.
+        profiles=$(nmcli -t -f UUID,TYPE connection show)
+        while IFS=: read -r uuid type; do
+            if [[ $type == 802-11-wireless || $type == wifi ]]; then
+                nmcli connection delete uuid "$uuid"
+            fi
+        done <<< "$profiles"
+        nmcli networking off
+        nmcli networking on
+        echo "Network settings reset. Use appliance-net wifi to select a wireless network."
+        ;;
+    *) echo "Usage: appliance-net {status|wifi|reset}" >&2; exit 2 ;;
+esac

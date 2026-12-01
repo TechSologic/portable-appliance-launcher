@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+# Debian's ISOLINUX menu waits indefinitely by default.
+sed -i '1i serial 0 115200' isolinux/isolinux.cfg
+sed -i 's/^timeout .*/timeout 50/' isolinux/isolinux.cfg
+sed -i '/^source .*config.cfg/a set timeout=5' boot/grub/grub.cfg

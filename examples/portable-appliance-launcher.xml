@@ -1,0 +1,20 @@
+<domain type="kvm">
+  <name>example-appliance</name>
+  <uuid>82bed8d5-cc7b-47e2-af2b-ff209e1d10c1</uuid>
+  <memory unit="MiB">4096</memory>
+  <vcpu>2</vcpu>
+  <os><type arch="x86_64">hvm</type><boot dev="hd"/></os>
+  <devices>
+    <disk type="file" device="disk">
+      <driver name="qemu" type="vmdk"/>
+      <source file="system.vmdk"/>
+      <target dev="vda" bus="virtio"/>
+    </disk>
+    <interface type="network">
+      <mac address="52:54:00:42:01:01"/>
+      <source network="default"/>
+      <model type="virtio"/>
+    </interface>
+    <console type="pty"/>
+  </devices>
+</domain>

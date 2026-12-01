@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+passwd -l root
+systemctl mask live-config.service NetworkManager-wait-online.service \
+    libvirt-guests.service hibernate.target hybrid-sleep.target suspend-then-hibernate.target sleep.target \
+    libvirtd-tcp.socket libvirtd-tls.socket
+systemctl enable NetworkManager.service apparmor.service libvirtd.socket appliance-console-setup.service \
+    appliance-lifecycle.service appliance-maintain.timer
+cat >> /etc/libvirt/qemu.conf <<'EOF'
+security_driver = "apparmor"
+security_require_confined = 1
+user = "libvirt-qemu"
+EOF
+rm -f /etc/libvirt/qemu/networks/autostart/default.xml
+: > /etc/machine-id
+printf 'RESUME=none\n' > /etc/initramfs-tools/conf.d/resume
+printf 'portable-launcher\n' > /etc/hostname
+update-initramfs -u -k all

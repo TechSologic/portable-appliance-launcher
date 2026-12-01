@@ -1,0 +1,10 @@
+[Unit]
+Description=Monitor appliance storage and guest state
+
+[Timer]
+OnBootSec=5
+OnUnitInactiveSec=3
+AccuracySec=1
+
+[Install]
+WantedBy=timers.target

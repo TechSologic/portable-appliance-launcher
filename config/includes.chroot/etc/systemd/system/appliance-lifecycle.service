@@ -1,0 +1,15 @@
+[Unit]
+Description=Discover portable appliances and stop the guest before host shutdown
+After=local-fs.target libvirtd.service
+Wants=libvirtd.service
+Before=umount.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/appliance scan
+ExecStop=/usr/local/sbin/appliance stop
+TimeoutStopSec=110
+
+[Install]
+WantedBy=multi-user.target
