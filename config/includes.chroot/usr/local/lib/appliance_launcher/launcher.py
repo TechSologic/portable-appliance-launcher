@@ -91,10 +91,10 @@ def mount_volume(part, readonly):
         flags = "nodev,nosuid,noexec"
         if part["filesystem"] == "ntfs":
             if not readonly:
-                volume_info = run("ntfsinfo", "-m", device, pass_fds=(fd,), capture_output=True,
-                                  env={**os.environ, "LC_ALL": "C"}).stdout
-                volume_flags = re.search(r"^\s*Volume Flags:\s*0x([0-9a-fA-F]+)\s*$", volume_info, re.M)
-                require(volume_flags and not int(volume_flags[1], 16) & 1,
+                volume_info = subprocess.run(["ntfsinfo", "-m", device], pass_fds=(fd,), capture_output=True,
+                                             text=True, env={**os.environ, "LC_ALL": "C"})
+                volume_flags = re.search(r"^\s*Volume Flags:\s*0x([0-9a-fA-F]+)\s*$", volume_info.stdout, re.M)
+                require(volume_info.returncode == 0 and volume_flags and not int(volume_flags[1], 16) & 1,
                         "NTFS volume is dirty or unreadable; check it in Windows and safely eject it")
             qemu = pwd.getpwnam("libvirt-qemu")
             # Use host ownership even when the drive carries its own NTFS user mapping.

@@ -70,6 +70,8 @@ def main():
     parser.add_argument("iso", type=Path)
     parser.add_argument("fixture", type=Path, help="directory printed by make-test-appliance.sh")
     parser.add_argument("password_file", type=Path)
+    parser.add_argument("--filesystem", choices=("ext4", "ntfs"), default="ext4",
+                        help="filesystem of the emulated traveling USB SSD")
     args = parser.parse_args()
     iso = args.iso.resolve(strict=True)
     if not iso.is_file() or "," in str(iso):
@@ -89,7 +91,7 @@ def main():
         worker.start()
         try:
             directory = Path(work)
-            media = appliance_disk(directory, "traveling-ssd", files=fixture)
+            media = appliance_disk(directory, "traveling-ssd", files=fixture, filesystem=args.filesystem)
             markers = []
             check = functools.partial(exercise, identity=domain.findtext("uuid"),
                                       mac=domain.find("devices/interface/mac").get("address"),

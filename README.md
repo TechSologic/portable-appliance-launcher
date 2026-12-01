@@ -1,6 +1,6 @@
 # Portable Virtual Appliance Launcher
 
-Boot Debian Live from one USB drive and run an existing virtual appliance from an ext4 partition on USB storage. The guest runs under KVM and libvirt and writes directly to its VMDK. After shutting down the guest, you can move the drives to another compatible x86-64 computer and boot the same appliance.
+Boot Debian Live from one USB drive and run an existing virtual appliance from an ext4 or NTFS partition on USB storage. The guest runs under KVM and libvirt and writes directly to its VMDK. After shutting down the guest, you can move the drives to another compatible x86-64 computer and boot the same appliance.
 
 ## Download and verify the signed ISO
 
@@ -47,9 +47,11 @@ Use a spare USB flash drive larger than the ISO. **Flashing erases the entire se
 
 ## Prepare a test appliance
 
-1. Use an ext4 partition on an external USB flash drive or USB SSD. Copy an existing **offline, standalone, writable monolithicSparse VMDK** onto it as `system.vmdk`. The filename in its embedded extent descriptor must match the file on disk. Keep the original appliance backup.
+1. Use an ext4 or NTFS partition on an external USB flash drive or USB SSD. Copy an **offline, standalone, writable monolithicSparse VMDK** onto it. Keep its original filename so it matches the embedded VMDK descriptor. Set the XML disk source to that name. Keep a backup of the original appliance.
 2. Place the [example definition](examples/portable-appliance-launcher.xml) at the root of the partition under the exact name `portable-appliance-launcher.xml`. Use the existing appliance's UUID, MAC, disk order and boot mode when moving it. Generate distinct identifiers for each new appliance. Adjust RAM and vCPU counts to fit the host. The example needs a BIOS guest with a VirtIO boot disk and a serial console.
 3. Boot the launcher on a machine with hardware virtualization enabled. You can connect the prepared data drive before or after boot.
+
+For a Windows NTFS drive, put the XML at the root of the data partition and safely eject the drive in Windows before connecting it to the launcher. Existing NTFS-compressed appliance files are supported. If a launch reports a dirty or hibernated volume, return the drive to Windows, check it for errors, and safely eject it. Use `appliance scan` to obtain its filesystem ID and definition hash each time you prepare to launch.
 
 ### Disposable Debian test appliance
 
@@ -96,6 +98,8 @@ python3 tests/boot_image.py dist/BUILD_DIRECTORY/portable-appliance-launcher-amd
 ```
 
 The test boots the BIOS image four times. It attaches an emulated USB SSD or removable flash drive at boot and after boot. It checks console authentication, rejects an unapproved digest, ignores alternate, nested and symlinked definitions on another USB drive, and compares the internal control disk byte-for-byte after shutdown.
+
+With `ntfs-3g` installed on the test host, run `python3 tests/boot_ntfs.py PATH_TO_ISO` to check compressed NTFS discovery at boot and on hot-plug, read-only scanning, and refusal to write dirty or hibernated media. The guest portability test below also accepts `--filesystem ntfs`.
 
 To test network failover, run `python3 tests/boot_network.py PATH_TO_ISO` on the same test host. The disposable launcher VM installs access-point tools into RAM from the Debian repositories and uses the interactive `appliance-net wifi` command with two simulated radios to establish WPA2, resolve a test hostname, switch routes on cable removal and reconnection, and clear its Wi-Fi profile.
 
