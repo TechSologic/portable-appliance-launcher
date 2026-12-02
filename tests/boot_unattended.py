@@ -65,8 +65,8 @@ def boot_sector(directory):
     return sector.read_bytes()
 
 
-def await_write(directory, media, filesystem, vm):
-    deadline = time.monotonic() + 180
+def await_write(directory, media, filesystem, vm, timeout):
+    deadline = time.monotonic() + timeout
     while time.monotonic() < deadline and vm.poll() is None:
         if wrote_record(directory, media[0], filesystem, media[1]):
             return
@@ -74,12 +74,15 @@ def await_write(directory, media, filesystem, vm):
     raise RuntimeError(f"{filesystem} guest did not write its boot record")
 
 
-def test(iso, directory):
+def test(iso, directory, emulate_host=False):
     sector = boot_sector(directory)
     cold = fixture(directory, "cold", "ext4", sector)
     hot = fixture(directory, "hot", "ntfs", sector)
     monitor = directory / "monitor"
-    args = ["qemu-system-x86_64", "-enable-kvm", "-cpu", "host", "-machine", "q35", "-m", "3072", "-smp", "2",
+    cpu = (["-accel", "tcg,thread=single", "-cpu", "max,vendor=AuthenticAMD,svm=on,npt=off"]
+           if emulate_host else ["-enable-kvm", "-cpu", "host"])
+    timeout = 600 if emulate_host else 180
+    args = ["qemu-system-x86_64", *cpu, "-machine", "q35", "-m", "3072", "-smp", "2",
             "-no-reboot", "-display", "none", "-serial", "none", "-monitor", "none", "-device", "qemu-xhci",
             "-qmp", f"unix:{monitor},server=on,wait=off", "-nic", "user,model=e1000",
             "-drive", f"if=none,id=boot,file={iso},format=raw,readonly=on",
@@ -88,9 +91,9 @@ def test(iso, directory):
             "-drive", f"if=none,id=hot,file={hot[0]},format=raw"]
     vm = subprocess.Popen(args, stdin=subprocess.DEVNULL)
     try:
-        await_write(directory, cold, "ext4", vm)
+        await_write(directory, cold, "ext4", vm, timeout)
         qmp(monitor, "device_add", {"driver": "usb-storage", "drive": "hot"})
-        await_write(directory, hot, "ntfs", vm)
+        await_write(directory, hot, "ntfs", vm, timeout)
         print("Cold ext4 and hot-plugged NTFS guests both executed without host input.")
     finally:
         vm.terminate()
@@ -100,6 +103,8 @@ def test(iso, directory):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("iso", type=Path)
-    iso = parser.parse_args().iso.resolve(strict=True)
+    parser.add_argument("--emulate-host", action="store_true", help="simulate a host with AMD virtualization extensions")
+    args = parser.parse_args()
+    iso = args.iso.resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix="launcher-unattended-") as work:
-        test(iso, Path(work))
+        test(iso, Path(work), args.emulate_host)

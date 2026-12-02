@@ -111,7 +111,14 @@ def mount_volume(part, volume, readonly):
             run("ntfs-3g", "-o", options, device, str(volume), pass_fds=(fd,))
         else:
             access = "ro,noload" if readonly else "rw"
-            run("mount", "-n", "-i", "-c", "-t", "ext4", "-o", f"{access},{flags}", device, str(volume), pass_fds=(fd,))
+            # The kernel retains this source name in /proc/mounts. A source
+            # named /proc/self/fd/N would resolve to an unrelated drive when
+            # NTFS-3G checks mounts in a later process that reuses descriptor N.
+            source = volume.parent / "block-source"
+            source.unlink(missing_ok=True)
+            source.symlink_to(f"/proc/{os.getpid()}/fd/{fd}")
+            stack.callback(source.unlink)
+            run("mount", "-n", "-i", "-c", "-t", "ext4", "-o", f"{access},{flags}", str(source), str(volume))
         try:
             require(mounted().get(str(volume)) == part["number"]
                     and usb_partition(SYS / Path(part["device"]).name) == part, "unexpected mounted device")
