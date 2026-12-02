@@ -107,7 +107,7 @@ To boot the built ISO and test USB discovery, install `qemu-system-x86`, `qemu-u
 python3 tests/boot_image.py dist/BUILD_DIRECTORY/portable-appliance-launcher-amd64.hybrid.iso
 ```
 
-On a host with working nested KVM, install GNU binutils, NTFS-3G, `qrencode`, `zbar-tools` and `tesseract-ocr-eng` with `tesseract-ocr` and run `python3 tests/boot_unattended.py PATH_TO_ISO` to exercise normal boot without keyboard input. The test decodes a disposable QR from the host monitor, sends Enter to the guest, and checks that a second appliance disk stays byte-identical. Add `--both-at-boot` to attach both drives before power-on. The `--emulate-host` option simulates an AMD host with virtualization extensions on machines without working nested KVM.
+On a host with working nested KVM, install GNU binutils, NTFS-3G, `qrencode` and `zbar-tools` and run `python3 tests/boot_unattended.py PATH_TO_ISO` to exercise normal boot without keyboard input. The test decodes a disposable QR from the host monitor and checks that a second appliance disk stays byte-identical. Add `--both-at-boot` to attach both drives before power-on. The `--emulate-host` option simulates an AMD host with virtualization extensions on machines without working nested KVM.
 
 The `boot_image.py` test boots the BIOS image in maintenance mode four times. It attaches an emulated USB SSD or removable flash drive at boot and after boot. It checks console authentication, rejects an unapproved digest, ignores alternate, nested and symlinked definitions on another USB drive, and compares the internal control disk byte-for-byte after shutdown.
 

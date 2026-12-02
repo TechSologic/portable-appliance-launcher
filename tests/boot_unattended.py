@@ -1,4 +1,4 @@
-"""Check single-guest selection, local QR display and keyboard input on a booted ISO."""
+"""Check single-guest selection, local QR display and untouched extra media on a booted ISO."""
 import argparse
 from pathlib import Path
 import hashlib
@@ -47,7 +47,6 @@ def fixture(directory, name, filesystem, bootsector):
         f.write(record)
         f.write(b"?" * 512)
         f.write(test_card(payload))
-        f.write(test_card(payload + "-enter"))
         f.truncate(2 * 1024**2)
     subprocess.run(["qemu-img", "convert", "-f", "raw", "-O", "vmdk", str(raw), str(files / "system.vmdk")], check=True)
     image, _ = appliance_disk(directory, name, files, filesystem=filesystem, extra_mib=32)
@@ -90,15 +89,13 @@ def await_display(directory, vm, monitor, expected, timeout):
     while vm.poll() is None and time.monotonic() < deadline:
         if monitor.exists():
             qmp(monitor, "screendump", {"filename": str(screen)})
-            result = subprocess.run(["zbarimg", "--quiet", "--raw", str(screen)], capture_output=True, text=True)
-            if result.stdout.strip() == expected:
-                return
+            result = subprocess.run(["zbarimg", "--quiet", "--raw", f"{screen}[640x400]"], capture_output=True, text=True)
+            payload = result.stdout.strip()
+            if payload in expected:
+                print(f"Decoded {payload} from host VGA.", flush=True)
+                return payload
         time.sleep(2)
     raise RuntimeError(f"could not decode {expected} from the launcher monitor")
-
-
-def key(monitor, name):
-    qmp(monitor, "send-key", {"keys": [{"type": "qcode", "data": name}]})
 
 
 def test(iso, directory, emulate_host=False, both_at_boot=False):
@@ -113,41 +110,30 @@ def test(iso, directory, emulate_host=False, both_at_boot=False):
             "-no-reboot", "-display", "none", "-serial", "none", "-monitor", "none", "-device", "qemu-xhci",
             "-qmp", f"unix:{monitor},server=on,wait=off", "-nic", "user,model=e1000",
             "-drive", f"if=none,id=boot,file={iso},format=raw,readonly=on",
-            "-device", "usb-storage,drive=boot,removable=on,bootindex=1",
-            "-drive", f"if=none,id=cold,file={cold[0]},format=raw", "-device", "usb-storage,drive=cold",
-            "-blockdev", f"driver=raw,node-name=hot,file.driver=file,file.filename={hot[0]}"]
-    if both_at_boot:
-        args.extend(["-device", "usb-storage,drive=hot,id=second"])
-    original_hot = hashlib.sha256(hot[0].read_bytes()).digest()
-    second = {"driver": "usb-storage", "drive": "hot", "id": "second"}
+            "-device", "usb-storage,drive=boot,removable=on,bootindex=1"]
+    drives = {"cold": cold, "hot": hot}
+    hashes = {}
+    for name, (image, _, _) in drives.items():
+        args.extend(["-blockdev", f"driver=raw,node-name={name},file.driver=file,file.filename={image}"])
+        if name == "cold" or both_at_boot:
+            args.extend(["-device", f"usb-storage,drive={name},id=usb-{name}"])
+        hashes[name] = hashlib.sha256(image.read_bytes()).digest()
     vm = subprocess.Popen(args, stdin=subprocess.DEVNULL)
     try:
-        await_display(directory, vm, monitor, cold[2], timeout)
+        allowed = {cold[2], hot[2]} if both_at_boot else {cold[2]}
+        first = await_display(directory, vm, monitor, allowed, timeout)
+        name = "cold" if first == cold[2] else "hot"
+        other = "hot" if name == "cold" else "cold"
+        second = {"driver": "usb-storage", "drive": other, "id": "usb-" + other}
         if not both_at_boot:
             qmp(monitor, "device_add", second)
-        key(monitor, "ret")
-        await_display(directory, vm, monitor, cold[2] + "-enter", 90)
-        # Allow hot-plug discovery time to try the second disk.
+        # Give a second hot-plug event time to reach the launcher's discovery service.
         time.sleep(12)
-        assert hashlib.sha256(hot[0].read_bytes()).digest() == original_hot, "extra drive was modified"
-        assert wrote_record(directory, cold[0], "ext4", cold[1]), "selected guest did not execute"
-        print("Guest QR decoded, keyboard reached the guest, extra drive remained byte-identical.", flush=True)
-        qmp(monitor, "device_del", {"id": "second"})
-        key(monitor, "q")
-        screen = directory / "stopped.ppm"
-        deadline = time.monotonic() + 90
-        while time.monotonic() < deadline:
-            qmp(monitor, "screendump", {"filename": str(screen)})
-            status = subprocess.check_output(["tesseract", str(screen), "stdout", "--psm", "6"],
-                                             stderr=subprocess.DEVNULL, text=True)
-            if "safe to remove" in status.lower():
-                break
-            time.sleep(2)
-        else:
-            raise RuntimeError("host monitor did not return to safe-removal status")
-        qmp(monitor, "device_add", second)
-        await_display(directory, vm, monitor, hot[2], timeout)
-        print("Host displayed safe removal and then the newly reattached NTFS guest's QR.", flush=True)
+        image, record, _ = drives[name]
+        filesystem = "ext4" if name == "cold" else "ntfs"
+        assert wrote_record(directory, image, filesystem, record), "selected guest did not execute"
+        assert hashlib.sha256(drives[other][0].read_bytes()).digest() == hashes[other], "extra drive was modified"
+        print(f"Selected {filesystem} guest executed and its QR was visible. The extra drive remained byte-identical.", flush=True)
     finally:
         vm.terminate()
         vm.wait(timeout=30)

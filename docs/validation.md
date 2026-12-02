@@ -1,5 +1,14 @@
 # Development image validation
 
+## v0.1.0-alpha.6
+
+The signed 657,457,152-byte image was built from `2944dde15b986da8972876368298622229a285b0`. Its SHA-256 is `4c63b55f29a67477f8b6361ce649d51ff84280496a3f099ec1500a01089fc461`.
+
+- On alpha.5, both disposable guests wrote their boot records while the host monitor showed launcher logs. On alpha.6, a QR reader decoded the selected guest's test code from the host monitor. With both drives connected at power-on, the BIOS run selected ext4 and the UEFI run selected NTFS. When a second drive was added during a running guest, it stayed idle. The unselected disk was byte-identical in all three runs. The default boots required no input.
+- A local keyboard test booted a disposable Debian guest, displayed a QR on its first virtual terminal, accepted Enter from the host keyboard and displayed a second, independently decoded QR. A second Enter shut the guest down. The host returned to tty1 and reported safe removal. This test used the release image with a maintenance-mode viewer override, hardware acceleration for the host VM and CPU emulation for the inner Debian guest. A separate default-boot test exercised keyboard input with the launcher's own KVM and a small BIOS guest.
+- The display service ran as the dedicated `appliance-screen` user and connected through a Unix socket. The live host's TCP listening sockets included the NAT DNS service and no graphical console listener. The maintenance-mode console, four ext4 USB discovery cases, clean NTFS discovery and refusal of dirty or hibernated NTFS all passed. All twelve definition and lifecycle unit tests passed.
+- The source tag and detached ISO and manifest signatures verified with the project key. All three manifest hashes matched, and changing one byte of the ISO invalidated its signature. The Dell panel and a phone-camera scan remain hardware checks.
+
 ## v0.1.0-alpha.5
 
 The signed 530,579,456-byte Debian 13 image was built from `e1312cdb9d1d8d995c166ebeeab5134003434545`. Its SHA-256 is `60f0119ac1fa2b2d7813dbf2059e959b6a1735ee0ac2a88794e230ea5e4fbb37`. It supersedes alpha.4 for unattended startup.
