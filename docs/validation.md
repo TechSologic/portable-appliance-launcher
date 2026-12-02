@@ -1,5 +1,15 @@
 # Development image validation
 
+## v0.1.0-alpha.5
+
+The signed 530,579,456-byte Debian 13 image was built from `e1312cdb9d1d8d995c166ebeeab5134003434545`. Its SHA-256 is `60f0119ac1fa2b2d7813dbf2059e959b6a1735ee0ac2a88794e230ea5e4fbb37`. It supersedes alpha.4 for unattended startup.
+
+- Default virtual USB boots reached the ready message on VGA without keyboard input under BIOS and UEFI. The UEFI test used OVMF with enrolled Microsoft keys. The original alpha.3 stopped at password creation on the same UEFI test. The root setup script produced distinct locked shadow entries across two invocations.
+- Two disposable BIOS guests each wrote a distinct boot record with both drives present at power-on. The same check passed with an ext4 guest already executing when the NTFS drive was attached, and with two distinct NTFS drives present at power-on. The outer virtual machine simulated AMD virtualization extensions. Libvirt used the release's KVM configuration for both guests.
+- Removing one virtual drive faulted its guest while the other domain and its mount survived. The maintenance tests also passed for cold and hot ext4 USB flash drives and USB SSDs. Dirty and hibernated NTFS volumes retained their original hashes after write refusal. All eleven definition and lifecycle unit tests passed.
+- In alpha.4 the short-lived USB discovery service stopped the NTFS userspace filesystem process after starting the guest. Its journal recorded the unmount as the service exited. In alpha.5 the daemon remained in the lifecycle service's control group and the hot-plugged VMDK stayed readable after discovery finished.
+- Release verification checked the ISO and manifest signatures against the tracked public key and verified all three checksums. A test copy with one changed byte failed signature verification. Physical boot of this revision is pending.
+
 ## v0.1.0-alpha.3
 
 The NTFS release was rebuilt on Debian 13 from source commit `22dd0a7b6a72002178f36b434ff84f2d0c896094`. The 530,579,456-byte ISO has SHA-256 `0de29bdd80549a0464db56c5c19b5f3240e1477f2815a44beb0336fbb4e28d83`.
