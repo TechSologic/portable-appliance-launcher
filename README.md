@@ -4,7 +4,7 @@ Boot Debian Live from one USB drive and run an existing virtual appliance from a
 
 ## Download and verify the signed ISO
 
-The `v0.1.0-alpha.5` development ISO boots unattended and starts appliances from ext4 and Windows NTFS data drives, including compressed VMDKs. Its public upload is pending. When the release is published, download these three files from **Assets** into the same folder. [Project releases](https://github.com/TechSologic/portable-appliance-launcher/releases)
+The `v0.1.0-alpha.6` development ISO boots one appliance unattended from an ext4 or NTFS data drive and shows its screen on the local monitor. Its public upload is pending. When the release is published, download these three files from **Assets** into the same folder. [Project releases](https://github.com/TechSologic/portable-appliance-launcher/releases)
 
 - `portable-appliance-launcher-amd64.hybrid.iso` — the bootable USB image.
 - `portable-appliance-launcher-amd64.hybrid.iso.asc` — the signature for that exact ISO.
@@ -43,7 +43,7 @@ Use a spare USB flash drive larger than the ISO. **Flashing erases the entire se
 2. Plug in the spare USB and open balenaEtcher on the computer that will write it. Etcher is available for Windows, macOS and Linux. [Download balenaEtcher](https://etcher.balena.io/).
 3. Choose **Flash from file** and open the ISO. Choose **Select target** and match the USB drive by its name and capacity. Choose **Flash!** and wait for writing and validation to finish. If the operating system offers to format the drive afterward, cancel that prompt and safely eject the USB.
 4. Plug the boot USB into the target x86-64 PC. Power it on, open its one-time boot menu and select the USB drive. If the menu offers a UEFI entry for the drive, choose it. Let the default launcher entry start.
-5. Wait for **Portable Appliance Launcher ready**. Connect your prepared appliance drive, or leave it attached before power-on. Each valid appliance starts automatically if the host has enough resources. The console reports each guest UUID and state. Normal boot needs no keyboard, password or login.
+5. Wait for **Portable Appliance Launcher ready**. Connect your prepared appliance drive, or leave it attached before power-on. The first appliance that can start takes over the monitor. Scan QR codes directly from the guest screen and use the host keyboard for guest prompts. Startup needs no keyboard, password or login.
 
 **Using Rufus on Windows.** For steps 2–3, select the spare boot USB under **Device**, select the verified ISO, and click **Start**. At the ISOHybrid prompt, choose **Write in DD Image mode**. This preserves the ISO9660 filesystem the launcher requires at startup. Rufus ISO Image mode extracts the files onto a new filesystem and can reach the boot menu before startup fails. When Rufus shows **READY**, safely eject the USB and continue with step 4. [Rufus FAQ](https://github.com/pbatard/rufus/wiki/FAQ)
 
@@ -69,9 +69,9 @@ Copy the three files in the printed directory to the test appliance partition. K
 
 ## Run appliances
 
-Supply one root-level XML definition per data partition. Multiple partitions or drives can run guests at the same time. Each needs a distinct filesystem ID, guest UUID, name and MAC address. The launcher treats attaching a prepared drive as permission to run its guest, so only connect appliance media you trust. The signed ISO authenticates the launcher download. Guest sign-in and application unlock continue inside each guest.
+Supply one root-level XML definition per data partition. The launcher runs one VM at a time. If multiple drives are present, it tries eligible partitions in Linux device-name order until one starts. Additional drives stay idle while it runs. Connect only the appliance you want if the selection matters. The launcher treats attaching a prepared drive as permission to run its guest, so only connect appliance media you trust. The signed ISO authenticates the launcher download. Guest sign-in and application unlock continue inside each guest.
 
-Shut down each guest through its application or operating system. Wait for the safe-removal message for **every appliance on a drive** before unplugging it. A stopped guest stays stopped until its drive is reattached or the launcher reboots.
+Shut down the guest through its application or operating system. The monitor returns to launcher status. Wait for the **Safe to remove** message before unplugging its drive. Connect the next appliance to start it. A stopped guest stays stopped until its drive is reattached or the launcher reboots.
 
 ### Optional maintenance console
 
@@ -85,7 +85,7 @@ virsh -c qemu:///system console example-appliance
 appliance stop FILESYSTEM_UUID
 ```
 
-Use the filesystem UUID and definition digest printed together by `scan` for the intended drive. The `start` command approves that definition for this launch. Run `appliance status` to list running guests. Running `appliance stop` without an ID requests shutdown of all guests.
+Use the filesystem UUID and definition digest printed together by `scan` for the intended drive. The `start` command approves that definition for this launch. Run `appliance status` to see the active VM. Running `appliance stop` requests its shutdown.
 
 Use **Ctrl+]** to leave the guest's serial console. Wait for the safe-removal message before disconnecting the drive. A guest that shuts itself down is also released by the lifecycle monitor. If the drive disconnects during use, run `appliance status`, inspect the disk offline and use `appliance acknowledge-fault` after recovery.
 
@@ -107,7 +107,7 @@ To boot the built ISO and test USB discovery, install `qemu-system-x86`, `qemu-u
 python3 tests/boot_image.py dist/BUILD_DIRECTORY/portable-appliance-launcher-amd64.hybrid.iso
 ```
 
-On a host with working nested KVM, install GNU binutils and NTFS-3G and run `python3 tests/boot_unattended.py PATH_TO_ISO` to exercise normal boot without keyboard input. A cold-attached ext4 guest and a hot-plugged NTFS guest each write a unique record after executing their boot sector. Add `--both-at-boot` to attach both drives before power-on. The `--emulate-host` option simulates an AMD host with virtualization extensions on machines without working nested KVM.
+On a host with working nested KVM, install GNU binutils, NTFS-3G, `qrencode` and `zbar-tools` and run `python3 tests/boot_unattended.py PATH_TO_ISO` to exercise normal boot without keyboard input. The test decodes a disposable QR from the host monitor, sends Enter to the guest, and checks that a second appliance disk stays byte-identical. Add `--both-at-boot` to attach both drives before power-on. The `--emulate-host` option simulates an AMD host with virtualization extensions on machines without working nested KVM.
 
 The `boot_image.py` test boots the BIOS image in maintenance mode four times. It attaches an emulated USB SSD or removable flash drive at boot and after boot. It checks console authentication, rejects an unapproved digest, ignores alternate, nested and symlinked definitions on another USB drive, and compares the internal control disk byte-for-byte after shutdown.
 

@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 passwd -l root
+useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin appliance-screen
 systemctl mask live-config.service NetworkManager-wait-online.service \
     libvirt-guests.service hibernate.target hybrid-sleep.target suspend-then-hibernate.target sleep.target \
     libvirtd-tcp.socket libvirtd-tls.socket

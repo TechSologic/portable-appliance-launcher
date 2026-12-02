@@ -1,6 +1,8 @@
-"""Boot the default ISO with no keyboard and verify two guests wrote distinct boot records."""
+"""Check single-guest selection, local QR display and keyboard input on a booted ISO."""
 import argparse
 from pathlib import Path
+import hashlib
+import re
 import secrets
 import shutil
 import subprocess
@@ -10,6 +12,20 @@ import uuid
 from xml.etree import ElementTree as ET
 
 from boot_image import MARKER, ROOT, appliance_disk, qmp
+
+
+def test_card(payload):
+    xpm = subprocess.check_output(["qrencode", "-t", "XPM", "-s", "1", "-m", "4", "-o", "-", payload], text=True)
+    rows = re.findall(r'^"([FB]+)"', xpm, re.M)
+    assert rows and len(rows) == len(rows[0]), "unexpected qrencode XPM format"
+    pixels = bytearray([15]) * (320 * 200)
+    scale = 5
+    for y, row in enumerate(rows):
+        line = b"".join(bytes([0 if color == "F" else 15]) * scale for color in row)
+        for dy in range(scale):
+            start = (y * scale + dy + (200 - len(rows) * scale) // 2) * 320 + (320 - len(line)) // 2
+            pixels[start:start + len(line)] = line
+    return pixels
 
 
 def fixture(directory, name, filesystem, bootsector):
@@ -25,15 +41,17 @@ def fixture(directory, name, filesystem, bootsector):
     domain.write(files / MARKER)
     record = bytearray(bootsector)
     record[400:416] = secrets.token_bytes(16)
-    record[416] = int(name == "hot")  # Clean shutdown flushes the second guest's disk.
+    payload = name + "-" + record[400:404].hex()
     raw = directory / (name + ".img")
     with raw.open("xb") as f:
         f.write(record)
         f.write(b"?" * 512)
+        f.write(test_card(payload))
+        f.write(test_card(payload + "-enter"))
         f.truncate(2 * 1024**2)
     subprocess.run(["qemu-img", "convert", "-f", "raw", "-O", "vmdk", str(raw), str(files / "system.vmdk")], check=True)
     image, _ = appliance_disk(directory, name, files, filesystem=filesystem, extra_mib=32)
-    return image, bytes(record)
+    return image, bytes(record), payload
 
 
 def wrote_record(directory, image, filesystem, record):
@@ -66,13 +84,21 @@ def boot_sector(directory):
     return sector.read_bytes()
 
 
-def await_write(directory, media, filesystem, vm, timeout):
+def await_display(directory, vm, monitor, expected, timeout):
     deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline and vm.poll() is None:
-        if wrote_record(directory, media[0], filesystem, media[1]):
-            return
-        time.sleep(3)
-    raise RuntimeError(f"{filesystem} guest did not write its boot record")
+    screen = directory / "host.ppm"
+    while vm.poll() is None and time.monotonic() < deadline:
+        if monitor.exists():
+            qmp(monitor, "screendump", {"filename": str(screen)})
+            result = subprocess.run(["zbarimg", "--quiet", "--raw", str(screen)], capture_output=True, text=True)
+            if result.stdout.strip() == expected:
+                return
+        time.sleep(2)
+    raise RuntimeError(f"could not decode {expected} from the launcher monitor")
+
+
+def key(monitor, name):
+    qmp(monitor, "send-key", {"keys": [{"type": "qcode", "data": name}]})
 
 
 def test(iso, directory, emulate_host=False, both_at_boot=False):
@@ -92,14 +118,19 @@ def test(iso, directory, emulate_host=False, both_at_boot=False):
             "-drive", f"if=none,id=hot,file={hot[0]},format=raw"]
     if both_at_boot:
         args.extend(["-device", "usb-storage,drive=hot"])
+    original_hot = hashlib.sha256(hot[0].read_bytes()).digest()
     vm = subprocess.Popen(args, stdin=subprocess.DEVNULL)
     try:
-        await_write(directory, cold, "ext4", vm, timeout)
+        await_display(directory, vm, monitor, cold[2], timeout)
         if not both_at_boot:
-            qmp(monitor, "device_add", {"driver": "usb-storage", "drive": "hot"})
-        await_write(directory, hot, "ntfs", vm, timeout)
-        attachment = "both at boot" if both_at_boot else "NTFS hot-plugged"
-        print(f"Both guest-written records verified without host input ({attachment}).")
+            qmp(monitor, "device_add", {"driver": "usb-storage", "drive": "hot", "id": "second"})
+        key(monitor, "ret")
+        await_display(directory, vm, monitor, cold[2] + "-enter", 90)
+        # Allow hot-plug discovery time to try the second disk.
+        time.sleep(12)
+        assert hashlib.sha256(hot[0].read_bytes()).digest() == original_hot, "extra drive was modified"
+        assert wrote_record(directory, cold[0], "ext4", cold[1]), "selected guest did not execute"
+        print("Decoded the guest QR and Enter response from the host monitor; extra drive remained byte-identical.", flush=True)
     finally:
         vm.terminate()
         vm.wait(timeout=30)

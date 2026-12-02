@@ -15,7 +15,7 @@ import sys
 import time
 from xml.etree import ElementTree as ET
 
-from definition import MARKER, compile_domain, definition_bytes, require
+from definition import DISPLAY_SOCKET, MARKER, compile_domain, definition_bytes, require
 
 RUN = Path("/run/appliance-launcher")
 PINNED = Path("/var/lib/libvirt/images/portable-appliance")
@@ -139,6 +139,8 @@ def read_volume(part, volume):
 
 
 def scan(automatic=False, launch=False):
+    if launch and any(RUN.glob("*/session.json")):
+        return
     for part in partitions():
         paths = AppliancePaths(RUN / part["uuid"])
         if paths.state.exists() or part["number"] in mounted().values():
@@ -157,8 +159,11 @@ def scan(automatic=False, launch=False):
                 print(f'{part["device"]}  {part["uuid"]}  {digest}', flush=True)
             if launch:
                 start(part, digest)
+                return
         except (OSError, ValueError, ET.ParseError, subprocess.CalledProcessError) as exc:
             print(f'{part["device"]}: {exc}', file=sys.stderr, flush=True)
+            if launch and paths.state.exists():
+                return  # Creation or cleanup is unresolved. Keep the only slot reserved.
 
 
 def write_state(paths, session):
@@ -223,6 +228,8 @@ def unique_partition(fsid):
 
 
 def start(part, digest):
+    require(not any(RUN.glob("*/session.json")), "an appliance session is already active or awaiting cleanup")
+    require(not virsh("list", "--uuid"), "a VM is already running")
     require(unique_partition(part["uuid"]) == part, "USB device changed")
     paths = AppliancePaths(RUN / part["uuid"])
     require(not paths.state.exists() and not paths.fault.exists(), "resolve this appliance session or fault first")
@@ -233,19 +240,15 @@ def start(part, digest):
         xml, seen = definition_bytes(paths.volume)
         require(seen == digest, "definition changed after discovery")
         _, identity, ram, cpus = compile_domain(paths.volume, xml, paths.pinned, lambda handle, dest: None)
-    memory = dict(re.findall(r"^(MemTotal|MemAvailable):\s+(\d+)", Path("/proc/meminfo").read_text(), re.M))
-    mac = ET.fromstring(xml).find("devices/interface/mac").get("address").lower()
-    sessions = [json.loads(file.read_text()) for file in RUN.glob("*/session.json")]
-    reserved = sum(session["ram"] for session in sessions)
-    headroom = min(int(memory["MemAvailable"]) // 1024, int(memory["MemTotal"]) // 1024 - reserved)
-    require(ram + 384 <= headroom and cpus <= len(os.sched_getaffinity(0)), "insufficient host memory or vCPUs")
-    require(all(session["mac"] != mac for session in sessions), "another appliance uses this MAC address")
+    available = re.search(r"^MemAvailable:\s+(\d+)", Path("/proc/meminfo").read_text(), re.M)
+    require(available and ram + 384 <= int(available[1]) // 1024 and cpus <= len(os.sched_getaffinity(0)),
+            "insufficient host memory or vCPUs")
     require(identity not in virsh("list", "--all", "--uuid").splitlines(), "domain UUID is already defined")
     require(ET.fromstring(xml).findtext("name") not in virsh("list", "--all", "--name").splitlines(),
             "domain name is already defined")
     require(not paths.pinned.exists(), "stale disk bindings need operator inspection")
     prepare_network()
-    session = dict(part, domain=identity, ram=ram, mac=mac, token=os.urandom(16).hex())
+    session = dict(part, domain=identity, token=os.urandom(16).hex())
     paths.attempt.write_text(part["diskseq"])
     write_state(paths, session)
     try:
@@ -267,6 +270,8 @@ def start(part, digest):
             cleanup(paths)
         raise
     state = active_command(identity, "domstate", "--reason") or "stopped"
+    if state != "stopped":
+        run("systemctl", "--no-block", "start", "appliance-display.service")
     print(f'Appliance {part["uuid"]}: domain {identity} {state}', flush=True)
 
 
@@ -316,6 +321,8 @@ def reconcile(action, paths, session, deadline):
             require(time.monotonic() < deadline, "guest shutdown timed out; disk is still mounted")
             time.sleep(1)
     if not running(session):
+        run("systemctl", "stop", "appliance-display.service")
+        Path(DISPLAY_SOCKET).unlink(missing_ok=True)
         cleanup(paths, media_present=present)
         if present:
             print(f'{session["uuid"]}: Guest stopped and filesystem unmounted. Safe to remove.', flush=True)

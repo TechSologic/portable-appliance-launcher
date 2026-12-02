@@ -32,7 +32,9 @@ class PortableDefinitionTests(unittest.TestCase):
         self.assertEqual((identity, ram, cores), ("82bed8d5-cc7b-47e2-af2b-ff209e1d10c1", 4096, 2))
         devices = ET.fromstring(runtime).find("devices")
         self.assertEqual(devices.find("video/model").get("type"), "vga")
-        self.assertIsNone(devices.find("graphics"))
+        self.assertEqual(devices.find("graphics").attrib, {"type": "spice"})
+        self.assertEqual(devices.find("graphics/listen").attrib,
+                         {"type": "socket", "socket": "/run/portable-appliance-display/guest.sock"})
         out = self.volume / "runtime.xml"
         out.write_bytes(runtime)
         subprocess.run(["virt-xml-validate", str(out), "domain"], check=True)
@@ -83,6 +85,7 @@ class PortableDefinitionTests(unittest.TestCase):
         for xml in (self.xml.replace(b'type="kvm"', b'type="qemu"'),
                     self.xml.replace(b'network="default"', b'network="other"'),
                     self.xml.replace(b'4096', b'999999'), self.xml.replace(b'</devices>', b'<extra/></devices>'),
+                    self.xml.replace(b'</devices>', b'<graphics type="vnc" port="5900"/></devices>'),
                     self.xml.replace(b'<uuid>', b'<name>duplicate</name><uuid>')):
             with self.subTest(xml=xml), self.assertRaises(ValueError):
                 self.compile(xml)

@@ -37,3 +37,8 @@ e2fsprogs
 less
 zstd
 libnss-myhostname
+qemu-system-modules-spice
+virt-viewer
+cage
+libpam-systemd
+kbd

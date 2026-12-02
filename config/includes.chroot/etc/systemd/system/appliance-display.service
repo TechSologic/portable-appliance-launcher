@@ -1,0 +1,27 @@
+[Unit]
+Description=Show the appliance graphical console on the local monitor
+ConditionKernelCommandLine=!appliance.maintenance
+ConditionPathExists=/run/portable-appliance-display/guest.sock
+After=systemd-logind.service systemd-user-sessions.service
+Wants=systemd-logind.service
+StartLimitIntervalSec=90
+StartLimitBurst=3
+
+[Service]
+User=appliance-screen
+PAMName=login
+TTYPath=/dev/tty7
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+Environment=XDG_SESSION_TYPE=wayland LIBSEAT_BACKEND=logind WLR_RENDERER=pixman GDK_BACKEND=wayland
+ExecStartPre=+/usr/bin/chgrp appliance-screen /run/portable-appliance-display/guest.sock
+ExecStartPre=+/usr/bin/chmod 0660 /run/portable-appliance-display/guest.sock
+ExecStartPre=+/usr/bin/chvt 7
+ExecStart=/usr/bin/cage -- /usr/bin/remote-viewer --kiosk --kiosk-quit=on-disconnect spice+unix:///run/portable-appliance-display/guest.sock
+ExecStopPost=+/usr/bin/chvt 1
+Restart=on-failure
+RestartSec=3

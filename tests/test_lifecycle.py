@@ -33,10 +33,10 @@ class TransientDomainTests(unittest.TestCase):
                     launcher.active_command("test-identity", "dumpxml")
 
 
-class ConcurrentLifecycleTests(unittest.TestCase):
+class ApplianceSelectionTests(unittest.TestCase):
     def test_discovery_continues_after_a_rejected_guest(self):
         parts = [dict(uuid=name, number=f"8:{n}", diskseq="123", device=f"/dev/test{n}")
-                 for n, name in enumerate(("first", "second", "released"), start=1)]
+                 for n, name in enumerate(("first", "second", "third", "released"), start=1)]
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
             for part in parts:
@@ -54,6 +54,19 @@ class ConcurrentLifecycleTests(unittest.TestCase):
                 launcher.scan(automatic=True, launch=True)
             self.assertEqual([call.args for call in start.call_args_list],
                              [(parts[0], "digest"), (parts[1], "digest")])
+
+    def test_active_session_blocks_discovery_and_manual_start(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            (root / "first").mkdir()
+            (root / "first/session.json").touch()
+            with (patch.object(launcher, "RUN", root), patch.object(launcher, "partitions") as partitions,
+                  patch.object(launcher, "mount_volume") as mount):
+                launcher.scan(automatic=True, launch=True)
+                with self.assertRaisesRegex(ValueError, "already"):
+                    launcher.start({"uuid": "second"}, "a" * 64)
+                mount.assert_not_called()
+                partitions.assert_not_called()
 
     def test_shutdown_signals_all_guests_before_waiting(self):
         events = []
