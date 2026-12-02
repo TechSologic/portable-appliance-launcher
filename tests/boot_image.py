@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MARKER = "portable-appliance-launcher.xml"
 
 
-def appliance_disk(directory, name, files=None, invalid_marker=False, filesystem="ext4"):
+def appliance_disk(directory, name, files=None, invalid_marker=False, filesystem="ext4", extra_mib=1024):
     fsid = str(uuid.uuid4())
     if files is None:
         files = directory / (name + "-files")
@@ -32,7 +32,7 @@ def appliance_disk(directory, name, files=None, invalid_marker=False, filesystem
         size_mib = 32
     else:
         # Space for guest writes and ext4 metadata beyond the populated files.
-        size_mib = sum(f.stat().st_size for f in files.iterdir()) // 1024**2 + 1024
+        size_mib = sum(f.stat().st_size for f in files.iterdir()) // 1024**2 + extra_mib
     image = directory / (name + ".raw")
     with image.open("xb") as disk:
         disk.truncate(size_mib * 1024**2)

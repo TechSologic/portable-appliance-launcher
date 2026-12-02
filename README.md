@@ -107,7 +107,9 @@ To boot the built ISO and test USB discovery, install `qemu-system-x86`, `qemu-u
 python3 tests/boot_image.py dist/BUILD_DIRECTORY/portable-appliance-launcher-amd64.hybrid.iso
 ```
 
-The test boots the BIOS image in maintenance mode four times. It attaches an emulated USB SSD or removable flash drive at boot and after boot. It checks console authentication, rejects an unapproved digest, ignores alternate, nested and symlinked definitions on another USB drive, and compares the internal control disk byte-for-byte after shutdown.
+On a host with working nested KVM, install GNU binutils and NTFS-3G and run `python3 tests/boot_unattended.py PATH_TO_ISO` to exercise normal boot without keyboard input. A cold-attached ext4 guest and a hot-plugged NTFS guest each write a unique record after executing their boot sector.
+
+The `boot_image.py` test boots the BIOS image in maintenance mode four times. It attaches an emulated USB SSD or removable flash drive at boot and after boot. It checks console authentication, rejects an unapproved digest, ignores alternate, nested and symlinked definitions on another USB drive, and compares the internal control disk byte-for-byte after shutdown.
 
 With `ntfs-3g` installed on the test host, run `python3 tests/boot_ntfs.py PATH_TO_ISO` to check compressed NTFS discovery at boot and on hot-plug, read-only scanning, and refusal to write dirty or hibernated media. The guest portability test below also accepts `--filesystem ntfs`.
 
