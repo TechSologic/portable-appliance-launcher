@@ -1,6 +1,7 @@
 [Unit]
 Description=Start portable appliances and stop guests before host shutdown
-After=local-fs.target libvirtd.service appliance-console-setup.service
+After=local-fs.target libvirtd.service appliance-console-setup.service appliance-network-setup.service
+Requires=appliance-network-setup.service
 Wants=libvirtd.service
 Before=umount.target
 

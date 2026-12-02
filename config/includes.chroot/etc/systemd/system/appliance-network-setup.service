@@ -1,0 +1,18 @@
+[Unit]
+Description=Set up the host network before launching an appliance
+ConditionKernelCommandLine=!appliance.maintenance
+Wants=NetworkManager.service
+After=NetworkManager.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=infinity
+Environment=TERM=linux
+TTYPath=/dev/tty3
+TTYReset=yes
+TTYVTDisallocate=yes
+StandardInput=tty
+StandardOutput=tty
+StandardError=tty
+ExecStart=/usr/local/sbin/appliance-net boot

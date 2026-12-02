@@ -4,7 +4,7 @@ Boot Debian Live from one USB drive and run an existing virtual appliance from a
 
 ## Download and verify the signed ISO
 
-The `v0.1.0-alpha.6` development ISO boots one appliance unattended from an ext4 or NTFS data drive and shows its screen on the local monitor. Its public upload is pending. When the release is published, download these three files from **Assets** into the same folder. [Project releases](https://github.com/TechSologic/portable-appliance-launcher/releases)
+The `v0.1.0-alpha.7` development ISO sets up networking, boots one appliance from an ext4 or NTFS data drive and shows its screen on the local monitor. Its public upload is pending. When the release is published, download these three files from **Assets** into the same folder. [Project releases](https://github.com/TechSologic/portable-appliance-launcher/releases)
 
 - `portable-appliance-launcher-amd64.hybrid.iso` — the bootable USB image.
 - `portable-appliance-launcher-amd64.hybrid.iso.asc` — the signature for that exact ISO.
@@ -92,6 +92,8 @@ Use **Ctrl+]** to leave the guest's serial console. Wait for the safe-removal me
 The initial disk interface supports one to eight explicitly typed VirtIO VMDKs, including files in subdirectories. The supported machine types are `pc-i440fx-10.0` and `pc-q35-10.0`. For a UEFI guest, use `<os firmware="efi">` and include `<nvram>firmware-vars.fd</nvram>` within it. For a new UEFI appliance, copy Debian's `/usr/share/OVMF/OVMF_VARS_4M.fd` to the partition as `firmware-vars.fd` once. For an existing appliance, use its populated variables file from the same OVMF layout. Keep that file with the disks on every move.
 
 ## Networking
+
+On normal boot, a wired default route starts the appliance hands-free. If the launcher finds a Wi-Fi adapter and has no default route after 12 seconds, the local screen shows **Wi-Fi setup** before any VM starts. Press **Enter**, select your network and enter its password. After connecting, press **Esc** to leave the network list and start the VM. To boot offline, type **O** at the setup prompt and press **Enter**. A host with no detected Wi-Fi adapter continues offline automatically. Wi-Fi credentials last for this boot only.
 
 From the maintenance console, use `appliance-net status` to view interface state and default routes. Ethernet has the preferred route. Use `appliance-net wifi` to select a wireless network at the console. If settings fail following a hardware change, `appliance-net reset` clears the running Wi-Fi profiles and restarts network selection. Settings are volatile. The guest uses the host's libvirt NAT network.
 

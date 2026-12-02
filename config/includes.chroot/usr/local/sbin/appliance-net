@@ -1,6 +1,56 @@
 #!/bin/bash
 set -euo pipefail
+
+has_uplink() {
+    local device type
+    while IFS=: read -r device type; do
+        [[ $type == ethernet || $type == wifi ]] || continue
+        if [[ -n $(ip -4 route show default dev "$device") || -n $(ip -6 route show default dev "$device") ]]; then
+            return 0
+        fi
+    done < <(nmcli --colors no -t -f DEVICE,TYPE device status)
+    return 1
+}
+
+boot_network() {
+    export LC_ALL=C
+    # Give cold-plugged adapters and wired DHCP time to establish a route.
+    local attempt choice
+    for ((attempt=0; attempt<12; attempt++)); do
+        has_uplink && return 0
+        sleep 1
+    done
+    has_uplink && return 0
+    if ! nmcli --colors no -g TYPE device status | grep -Fxq wifi; then
+        echo 'No Wi-Fi adapter detected. Continuing offline.' > /dev/console
+        return 0
+    fi
+
+    chvt 3
+    trap 'chvt 1' EXIT
+    printf '\033[2J\033[HWi-Fi setup\n\n'
+    echo 'After connecting, press Esc in the network list to start the appliance.'
+    while ! has_uplink; do
+        echo 'Press Enter to choose a Wi-Fi network, or type O and press Enter to continue offline.'
+        IFS= read -r choice
+        case "$choice" in
+            [Oo]) return 0 ;;
+            '')
+                nmcli radio wifi on || true
+                nmtui-connect || true
+                if ! has_uplink; then
+                    echo 'No default route yet. Retry Wi-Fi setup or continue offline.'
+                fi
+                ;;
+        esac
+    done
+    return 0
+}
+
 case "${1:-status}" in
+    boot)
+        boot_network
+        ;;
     status)
         nmcli device status
         ip route show default
