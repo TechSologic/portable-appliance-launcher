@@ -4,7 +4,7 @@ Boot Debian Live from one USB drive and run an existing virtual appliance from a
 
 ## Download and verify the signed ISO
 
-The `v0.1.0-alpha.4` development ISO boots unattended and starts appliances from ext4 and Windows NTFS data drives, including compressed VMDKs. Its public upload is pending. When the release is published, download these three files from **Assets** into the same folder. [Project releases](https://github.com/TechSologic/portable-appliance-launcher/releases)
+The `v0.1.0-alpha.5` development ISO boots unattended and starts appliances from ext4 and Windows NTFS data drives, including compressed VMDKs. Its public upload is pending. When the release is published, download these three files from **Assets** into the same folder. [Project releases](https://github.com/TechSologic/portable-appliance-launcher/releases)
 
 - `portable-appliance-launcher-amd64.hybrid.iso` — the bootable USB image.
 - `portable-appliance-launcher-amd64.hybrid.iso.asc` — the signature for that exact ISO.
@@ -107,7 +107,7 @@ To boot the built ISO and test USB discovery, install `qemu-system-x86`, `qemu-u
 python3 tests/boot_image.py dist/BUILD_DIRECTORY/portable-appliance-launcher-amd64.hybrid.iso
 ```
 
-On a host with working nested KVM, install GNU binutils and NTFS-3G and run `python3 tests/boot_unattended.py PATH_TO_ISO` to exercise normal boot without keyboard input. A cold-attached ext4 guest and a hot-plugged NTFS guest each write a unique record after executing their boot sector.
+On a host with working nested KVM, install GNU binutils and NTFS-3G and run `python3 tests/boot_unattended.py PATH_TO_ISO` to exercise normal boot without keyboard input. A cold-attached ext4 guest and a hot-plugged NTFS guest each write a unique record after executing their boot sector. Add `--both-at-boot` to attach both drives before power-on. The `--emulate-host` option simulates an AMD host with virtualization extensions on machines without working nested KVM.
 
 The `boot_image.py` test boots the BIOS image in maintenance mode four times. It attaches an emulated USB SSD or removable flash drive at boot and after boot. It checks console authentication, rejects an unapproved digest, ignores alternate, nested and symlinked definitions on another USB drive, and compares the internal control disk byte-for-byte after shutdown.
 

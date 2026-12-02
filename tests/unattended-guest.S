@@ -1,5 +1,5 @@
 # A disposable BIOS guest. Copy the boot sector including the test nonce to
-# LBA 1, then stay alive so the harness can verify concurrent execution.
+# LBA 1. The first guest stays alive while the second guest powers off.
 .code16
 .global _start
 _start:
@@ -14,6 +14,12 @@ entry:
     mov $packet, %si
     mov $0x4300, %ax
     int $0x13
+    jc idle
+    cmpb $1, _start+416
+    jne idle
+    mov $0x604, %dx
+    mov $0x2000, %ax
+    out %ax, %dx
 idle:
     cli
     hlt

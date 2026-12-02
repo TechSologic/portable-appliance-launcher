@@ -9,6 +9,10 @@ StandardOutput=journal+console
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/local/sbin/appliance discover
+# Writable NTFS mounts use a FUSE daemon. Keep discovery and its daemons in
+# this service's cgroup until all guests have stopped and released their disks.
+ExecReload=/usr/bin/rm -f /run/appliance-launcher/rescan
+ExecReload=/usr/local/sbin/appliance discover
 ExecStartPost=/bin/echo Portable Appliance Launcher ready. Watching for appliance drives.
 ExecStop=/usr/local/sbin/appliance stop
 TimeoutStopSec=110

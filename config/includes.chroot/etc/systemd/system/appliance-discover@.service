@@ -6,4 +6,5 @@ Requires=appliance-lifecycle.service
 [Service]
 StandardOutput=journal+console
 Type=oneshot
-ExecStart=/usr/local/sbin/appliance discover
+ExecStart=/usr/bin/touch /run/appliance-launcher/rescan
+ExecStartPost=/usr/bin/systemctl reload appliance-lifecycle.service

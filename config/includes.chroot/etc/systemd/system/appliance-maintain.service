@@ -6,3 +6,5 @@ After=appliance-lifecycle.service
 StandardOutput=journal+console
 Type=oneshot
 ExecStart=/usr/local/sbin/appliance maintain
+# A new device can arrive while systemd is coalescing reload requests.
+ExecStartPost=/bin/sh -c 'if test -e /run/appliance-launcher/rescan; then systemctl reload appliance-lifecycle.service; fi'

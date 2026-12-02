@@ -25,6 +25,7 @@ def fixture(directory, name, filesystem, bootsector):
     domain.write(files / MARKER)
     record = bytearray(bootsector)
     record[400:416] = secrets.token_bytes(16)
+    record[416] = int(name == "hot")  # Clean shutdown flushes the second guest's disk.
     raw = directory / (name + ".img")
     with raw.open("xb") as f:
         f.write(record)
@@ -74,7 +75,7 @@ def await_write(directory, media, filesystem, vm, timeout):
     raise RuntimeError(f"{filesystem} guest did not write its boot record")
 
 
-def test(iso, directory, emulate_host=False):
+def test(iso, directory, emulate_host=False, both_at_boot=False):
     sector = boot_sector(directory)
     cold = fixture(directory, "cold", "ext4", sector)
     hot = fixture(directory, "hot", "ntfs", sector)
@@ -89,12 +90,16 @@ def test(iso, directory, emulate_host=False):
             "-device", "usb-storage,drive=boot,removable=on,bootindex=1",
             "-drive", f"if=none,id=cold,file={cold[0]},format=raw", "-device", "usb-storage,drive=cold",
             "-drive", f"if=none,id=hot,file={hot[0]},format=raw"]
+    if both_at_boot:
+        args.extend(["-device", "usb-storage,drive=hot"])
     vm = subprocess.Popen(args, stdin=subprocess.DEVNULL)
     try:
         await_write(directory, cold, "ext4", vm, timeout)
-        qmp(monitor, "device_add", {"driver": "usb-storage", "drive": "hot"})
+        if not both_at_boot:
+            qmp(monitor, "device_add", {"driver": "usb-storage", "drive": "hot"})
         await_write(directory, hot, "ntfs", vm, timeout)
-        print("Cold ext4 and hot-plugged NTFS guests both executed without host input.")
+        attachment = "both at boot" if both_at_boot else "NTFS hot-plugged"
+        print(f"Both guest-written records verified without host input ({attachment}).")
     finally:
         vm.terminate()
         vm.wait(timeout=30)
@@ -104,7 +109,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("iso", type=Path)
     parser.add_argument("--emulate-host", action="store_true", help="simulate a host with AMD virtualization extensions")
+    parser.add_argument("--both-at-boot", action="store_true", help="attach both drives before powering on")
     args = parser.parse_args()
     iso = args.iso.resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix="launcher-unattended-") as work:
-        test(iso, Path(work), args.emulate_host)
+        test(iso, Path(work), args.emulate_host, args.both_at_boot)

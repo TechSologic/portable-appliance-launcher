@@ -47,6 +47,8 @@ def appliance_disk(directory, name, files=None, invalid_marker=False, filesystem
             data.truncate((size_mib - 1) * 1024**2)
         subprocess.run(["mkntfs", "-q", "-Q", "-F", "-C", "-s", "512", "-p", "2048",
                         "-H", "255", "-S", "63", str(part)], check=True)
+        # mkntfs may choose identical serial numbers for images created in the same second.
+        subprocess.run(["ntfslabel", "-f", "--new-serial=" + secrets.token_hex(8), str(part)], check=True)
         for source in sorted(files.iterdir()):
             subprocess.run(["ntfscp", "-f", str(part), str(source), "/" + source.name], check=True)
         fsid = subprocess.check_output(["blkid", "-p", "-o", "value", "-s", "UUID", str(part)], text=True).strip()
