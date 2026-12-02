@@ -14,11 +14,7 @@ def wait_for_access_point(vm):
                       "nmcli -t -f SSID device wifi list ifname wlan0 | grep -Fx Launcher-Test")
 
 
-def test_routes(vm, monitor):
-    vm.timeout = 180
-    guest_command(vm, "apt-get -qq update >/run/network-test-install.log 2>&1 && "
-                      "DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends install hostapd iw "
-                      ">>/run/network-test-install.log 2>&1")
+def start_access_point(vm):
     guest_command(vm, "modprobe mac80211_hwsim radios=2 && udevadm settle && "
                       "nmcli device set wlan1 managed no && ip netns add test-ap && "
                       "iw phy phy1 set netns name test-ap && ip -n test-ap link set lo up && "
@@ -31,6 +27,15 @@ def test_routes(vm, monitor):
                       "--dhcp-range=192.0.2.10,192.0.2.20,255.255.255.0,1h --address=/wifi-probe.test/192.0.2.1 "
                       "--pid-file=/run/test-ap-dnsmasq.pid")
     wait_for_access_point(vm)
+    return password
+
+
+def test_routes(vm, monitor):
+    vm.timeout = 180
+    guest_command(vm, "apt-get -qq update >/run/network-test-install.log 2>&1 && "
+                      "DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends install hostapd iw "
+                      ">>/run/network-test-install.log 2>&1")
+    password = start_access_point(vm)
     guest_command(vm, "nmcli connection add type wifi ifname wlan0 con-name stale-test ssid Launcher-Test "
                       "connection.autoconnect no wifi-sec.key-mgmt wpa-psk wifi-sec.psk incorrect-test-password")
     guest_command(vm, "nmcli --wait 90 connection up stale-test >/run/stale-wifi.log 2>&1; "

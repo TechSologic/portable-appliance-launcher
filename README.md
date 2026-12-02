@@ -117,6 +117,14 @@ With `ntfs-3g` installed on the test host, run `python3 tests/boot_ntfs.py PATH_
 
 To test network failover, run `python3 tests/boot_network.py PATH_TO_ISO` on the same test host. The disposable launcher VM installs access-point tools into RAM from the Debian repositories and uses the interactive `appliance-net wifi` command with two simulated radios to establish WPA2, resolve a test hostname, switch routes on cable removal and reconnection, and clear its Wi-Fi profile.
 
+To exercise the normal boot prompt, run `python3 tests/boot_network_startup.py PATH_TO_ISO MODE` with `wired`, `skip`, or `no-radio`. For `wifi` mode, prepare a test-tools ISO on Debian 13 amd64 with the commands below and pass `--ap-tools /path/to/ap-tools.iso`. The test connects through the boot console and checks DNS and routing before the VM starts. Add `--emulate-host` to verify that the guest QR appears on the local monitor.
+
+```sh
+mkdir ap-tools
+(cd ap-tools && apt download hostapd iw)
+xorriso -as mkisofs -R -o ap-tools.iso ap-tools
+```
+
 To exercise the guest lifecycle, run the following on a test host that supports nested KVM. Use the fixture directory and password file from the disposable appliance instructions.
 
 ```sh

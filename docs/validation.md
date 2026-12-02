@@ -1,5 +1,15 @@
 # Development image validation
 
+## v0.1.0-alpha.7
+
+The signed 657,457,152-byte image was built from `5f801d03a3398f21a1d1924c23d8adfb6b0a258f`. Its SHA-256 is `b48308fffc466be907986f5db60c0cbfa258ed7c90b55e0ea51e9d6d5878d65c`.
+
+- On alpha.6, a normal virtual USB boot with two disconnected Wi-Fi radios, no wired adapter and no default route created the appliance domain before the operator had a chance to configure Wi-Fi.
+- On alpha.7, the same network conditions displayed **Wi-Fi setup** on the active local console. The appliance remained stopped while the operator used the emulated keyboard to select a WPA2 access point and enter its password. Before leaving the picker, the launcher had a Wi-Fi default route and reached a test host by DNS name. After Esc, the launcher started the appliance. A separate run on a simulated AMD virtualization host decoded the guest's QR from the host monitor after the same Wi-Fi setup.
+- With a drive attached during setup, leaving the picker without connecting returned to the prompt. The VM started after an explicit offline choice. An Ethernet default route started the VM without interaction even with Wi-Fi radios present. A host with neither adapter also launched offline without interaction. A default UEFI USB boot with wired networking reached launcher readiness.
+- The maintenance-mode WPA2 credential recovery, cable failover, DNS and reset tests passed, along with all twelve definition and lifecycle unit tests. The Wi-Fi tests used simulated radios. Association on the physical Dell remains to be checked.
+- The signed source tag and both detached signatures verified, all manifest checksums matched, and altering one byte invalidated the ISO signature.
+
 ## v0.1.0-alpha.6
 
 The signed 657,457,152-byte image was built from `2944dde15b986da8972876368298622229a285b0`. Its SHA-256 is `4c63b55f29a67477f8b6361ce649d51ff84280496a3f099ec1500a01089fc461`.
