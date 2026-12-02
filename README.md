@@ -45,6 +45,8 @@ Use a spare USB flash drive larger than the ISO. **Flashing erases the entire se
 4. Plug the boot USB into the target x86-64 PC. Power it on, open its one-time boot menu and select the USB drive. If the menu offers a UEFI entry for the drive, choose it. Let the default launcher entry start.
 5. At the console, set the password for this boot and log in as `root`. Reaching the shell confirms that the USB booted. To run an appliance, connect its separate data drive and run `appliance scan`.
 
+**Using Rufus on Windows.** For steps 2–3, select the spare boot USB under **Device**, select the verified ISO, and click **Start**. At the ISOHybrid prompt, choose **Write in DD Image mode**. This preserves the ISO9660 filesystem the launcher requires at startup. Rufus ISO Image mode extracts the files onto a new filesystem and can reach the boot menu before startup fails. When Rufus shows **READY**, safely eject the USB and continue with step 4. [Rufus FAQ](https://github.com/pbatard/rufus/wiki/FAQ)
+
 ## Prepare a test appliance
 
 1. Use an ext4 or NTFS partition on an external USB flash drive or USB SSD. Copy an **offline, standalone, writable monolithicSparse VMDK** onto it. Keep its original filename so it matches the embedded VMDK descriptor. Set the XML disk source to that name. Keep a backup of the original appliance.
