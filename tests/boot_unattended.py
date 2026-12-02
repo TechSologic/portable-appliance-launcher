@@ -115,22 +115,39 @@ def test(iso, directory, emulate_host=False, both_at_boot=False):
             "-drive", f"if=none,id=boot,file={iso},format=raw,readonly=on",
             "-device", "usb-storage,drive=boot,removable=on,bootindex=1",
             "-drive", f"if=none,id=cold,file={cold[0]},format=raw", "-device", "usb-storage,drive=cold",
-            "-drive", f"if=none,id=hot,file={hot[0]},format=raw"]
+            "-blockdev", f"driver=raw,node-name=hot,file.driver=file,file.filename={hot[0]}"]
     if both_at_boot:
-        args.extend(["-device", "usb-storage,drive=hot"])
+        args.extend(["-device", "usb-storage,drive=hot,id=second"])
     original_hot = hashlib.sha256(hot[0].read_bytes()).digest()
+    second = {"driver": "usb-storage", "drive": "hot", "id": "second"}
     vm = subprocess.Popen(args, stdin=subprocess.DEVNULL)
     try:
         await_display(directory, vm, monitor, cold[2], timeout)
         if not both_at_boot:
-            qmp(monitor, "device_add", {"driver": "usb-storage", "drive": "hot", "id": "second"})
+            qmp(monitor, "device_add", second)
         key(monitor, "ret")
         await_display(directory, vm, monitor, cold[2] + "-enter", 90)
         # Allow hot-plug discovery time to try the second disk.
         time.sleep(12)
         assert hashlib.sha256(hot[0].read_bytes()).digest() == original_hot, "extra drive was modified"
         assert wrote_record(directory, cold[0], "ext4", cold[1]), "selected guest did not execute"
-        print("Decoded the guest QR and Enter response from the host monitor; extra drive remained byte-identical.", flush=True)
+        print("Guest QR decoded, keyboard reached the guest, extra drive remained byte-identical.", flush=True)
+        qmp(monitor, "device_del", {"id": "second"})
+        key(monitor, "q")
+        screen = directory / "stopped.ppm"
+        deadline = time.monotonic() + 90
+        while time.monotonic() < deadline:
+            qmp(monitor, "screendump", {"filename": str(screen)})
+            status = subprocess.check_output(["tesseract", str(screen), "stdout", "--psm", "6"],
+                                             stderr=subprocess.DEVNULL, text=True)
+            if "safe to remove" in status.lower():
+                break
+            time.sleep(2)
+        else:
+            raise RuntimeError("host monitor did not return to safe-removal status")
+        qmp(monitor, "device_add", second)
+        await_display(directory, vm, monitor, hot[2], timeout)
+        print("Host displayed safe removal and then the newly reattached NTFS guest's QR.", flush=True)
     finally:
         vm.terminate()
         vm.wait(timeout=30)

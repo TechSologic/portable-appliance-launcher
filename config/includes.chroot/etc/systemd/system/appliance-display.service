@@ -18,8 +18,8 @@ StandardInput=tty
 StandardOutput=journal
 StandardError=journal
 Environment=XDG_SESSION_TYPE=wayland LIBSEAT_BACKEND=logind WLR_RENDERER=pixman GDK_BACKEND=wayland
-ExecStartPre=+/usr/bin/chgrp appliance-screen /run/portable-appliance-display/guest.sock
-ExecStartPre=+/usr/bin/chmod 0660 /run/portable-appliance-display/guest.sock
+# Grant access as the socket owner, with no host administration privileges.
+ExecStartPre=+/usr/bin/setpriv --reuid=libvirt-qemu --regid=nogroup --clear-groups -- /usr/bin/setfacl -m u:appliance-screen:rw /run/portable-appliance-display/guest.sock
 ExecStartPre=+/usr/bin/chvt 7
 ExecStart=/usr/bin/cage -- /usr/bin/remote-viewer --kiosk --kiosk-quit=on-disconnect spice+unix:///run/portable-appliance-display/guest.sock
 ExecStopPost=+/usr/bin/chvt 1
