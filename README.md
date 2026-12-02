@@ -71,7 +71,7 @@ Copy the three files in the printed directory to the test appliance partition. K
 
 Supply one root-level XML definition per data partition. The launcher runs one VM at a time. If multiple drives are present, it tries eligible partitions in Linux device-name order until one starts. Additional drives stay idle while it runs. Connect only the appliance you want if the selection matters. The launcher treats attaching a prepared drive as permission to run its guest, so only connect appliance media you trust. The signed ISO authenticates the launcher download. Guest sign-in and application unlock continue inside each guest.
 
-Shut down the guest through its application or operating system. The monitor returns to launcher status. Wait for the **Safe to remove** message before unplugging its drive. Connect the next appliance to start it. A stopped guest stays stopped until its drive is reattached or the launcher reboots.
+Shut down the guest through its application or operating system. The monitor returns to launcher status. Wait for the **Safe to remove** message before unplugging its drive. To switch appliances, boot the launcher with only the next appliance drive connected. A stopped guest stays stopped until its drive is reattached or the launcher reboots.
 
 ### Optional maintenance console
 
