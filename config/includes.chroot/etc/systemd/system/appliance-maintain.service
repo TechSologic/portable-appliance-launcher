@@ -3,5 +3,6 @@ Description=Release a stopped appliance or handle a disconnected drive
 After=appliance-lifecycle.service
 
 [Service]
+StandardOutput=journal+console
 Type=oneshot
 ExecStart=/usr/local/sbin/appliance maintain

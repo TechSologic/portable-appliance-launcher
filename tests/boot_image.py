@@ -110,7 +110,7 @@ def boot(iso, directory, cold, external_media=None, definition=None, exercise=No
         vm.expect_exact("Boot menu")
         vm.send("\x1b")
         vm.expect_exact("boot:")
-        vm.sendline("live-amd64 console=tty0 console=ttyS0,115200")
+        vm.sendline("live-amd64 appliance.maintenance console=tty0 console=ttyS0,115200")
         vm.expect_exact("New password:")
         password = secrets.token_hex(16)
         vm.sendline(password)
@@ -140,7 +140,7 @@ def boot(iso, directory, cold, external_media=None, definition=None, exercise=No
         guest_command(vm, "journalctl -b --no-pager -u 'appliance-discover@*' -u appliance-lifecycle"
                       " | grep -Fq " + fsid)
         guest_command(vm, "! appliance start " + fsid + " " + "0" * 64)
-        guest_command(vm, 'test -z "$(virsh list --uuid)" && ! mountpoint -q /run/appliance-launcher/volume')
+        guest_command(vm, f'test -z "$(virsh list --uuid)" && ! mountpoint -q /run/appliance-launcher/{fsid}/volume')
         if exercise:
             exercise(vm, fsid, expected_digest)
         vm.sendline("poweroff")

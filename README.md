@@ -4,7 +4,7 @@ Boot Debian Live from one USB drive and run an existing virtual appliance from a
 
 ## Download and verify the signed ISO
 
-The `v0.1.0-alpha.3` development ISO supports Windows NTFS appliance data drives, including drives with compressed VMDKs. Its public upload is pending. When the release is published, download these three files from **Assets** into the same folder. [Project releases](https://github.com/TechSologic/portable-appliance-launcher/releases)
+The `v0.1.0-alpha.4` development ISO boots unattended and starts appliances from ext4 and Windows NTFS data drives, including compressed VMDKs. Its public upload is pending. When the release is published, download these three files from **Assets** into the same folder. [Project releases](https://github.com/TechSologic/portable-appliance-launcher/releases)
 
 - `portable-appliance-launcher-amd64.hybrid.iso` — the bootable USB image.
 - `portable-appliance-launcher-amd64.hybrid.iso.asc` — the signature for that exact ISO.
@@ -43,7 +43,7 @@ Use a spare USB flash drive larger than the ISO. **Flashing erases the entire se
 2. Plug in the spare USB and open balenaEtcher on the computer that will write it. Etcher is available for Windows, macOS and Linux. [Download balenaEtcher](https://etcher.balena.io/).
 3. Choose **Flash from file** and open the ISO. Choose **Select target** and match the USB drive by its name and capacity. Choose **Flash!** and wait for writing and validation to finish. If the operating system offers to format the drive afterward, cancel that prompt and safely eject the USB.
 4. Plug the boot USB into the target x86-64 PC. Power it on, open its one-time boot menu and select the USB drive. If the menu offers a UEFI entry for the drive, choose it. Let the default launcher entry start.
-5. At the console, set the password for this boot and log in as `root`. Reaching the shell confirms that the USB booted. To run an appliance, connect its separate data drive and run `appliance scan`.
+5. Wait for **Portable Appliance Launcher ready**. Connect your prepared appliance drive, or leave it attached before power-on. Each valid appliance starts automatically if the host has enough resources. The console reports each guest UUID and state. Normal boot needs no keyboard, password or login.
 
 **Using Rufus on Windows.** For steps 2–3, select the spare boot USB under **Device**, select the verified ISO, and click **Start**. At the ISOHybrid prompt, choose **Write in DD Image mode**. This preserves the ISO9660 filesystem the launcher requires at startup. Rufus ISO Image mode extracts the files onto a new filesystem and can reach the boot menu before startup fails. When Rufus shows **READY**, safely eject the USB and continue with step 4. [Rufus FAQ](https://github.com/pbatard/rufus/wiki/FAQ)
 
@@ -53,7 +53,7 @@ Use a spare USB flash drive larger than the ISO. **Flashing erases the entire se
 2. Place the [example definition](examples/portable-appliance-launcher.xml) at the root of the partition under the exact name `portable-appliance-launcher.xml`. Use the existing appliance's UUID, MAC, disk order and boot mode when moving it. Generate distinct identifiers for each new appliance. Adjust RAM and vCPU counts to fit the host. The example needs a BIOS guest with a VirtIO boot disk and a serial console.
 3. Boot the launcher on a machine with hardware virtualization enabled. You can connect the prepared data drive before or after boot.
 
-For a Windows NTFS drive, put the XML at the root of the data partition and safely eject the drive in Windows before connecting it to the launcher. Existing NTFS-compressed appliance files are supported. If a launch reports a dirty or hibernated volume, return the drive to Windows, check it for errors, and safely eject it. Use `appliance scan` to obtain its filesystem ID and definition hash each time you prepare to launch.
+For a Windows NTFS drive, put the XML at the root of the data partition and safely eject the drive in Windows before connecting it to the launcher. Existing NTFS-compressed appliance files are supported. If a launch reports a dirty or hibernated volume, return the drive to Windows, check it for errors, and safely eject it.
 
 ### Disposable Debian test appliance
 
@@ -67,17 +67,25 @@ openssl rand -hex 16 > test-password
 
 Copy the three files in the printed directory to the test appliance partition. Keep `test-password` on the test operator's machine. Log in to the guest serial console as `operator` with that password. Run `cat /var/lib/portable-test-marker` and record the value. After stopping the guest and moving its storage to another launcher, the same value and guest UUID should be present. The guest reports its marker and default route in `journalctl -bu test-appliance-marker`.
 
-## Run the guest
+## Run appliances
+
+Supply one root-level XML definition per data partition. Multiple partitions or drives can run guests at the same time. Each needs a distinct filesystem ID, guest UUID, name and MAC address. The launcher treats attaching a prepared drive as permission to run its guest, so only connect appliance media you trust. The signed ISO authenticates the launcher download. Guest sign-in and application unlock continue inside each guest.
+
+Shut down each guest through its application or operating system. Wait for the safe-removal message for **every appliance on a drive** before unplugging it. A stopped guest stays stopped until its drive is reattached or the launcher reboots.
+
+### Optional maintenance console
+
+For local diagnostics or manual launch, edit the boot entry for one boot. In the UEFI GRUB menu press **e**, append `appliance.maintenance` to the line starting with `linux`, then press **Ctrl+X**. In the BIOS menu press **Tab**, append a space and `appliance.maintenance`, then press **Enter**. Set a temporary password when prompted and log in as `root`. Maintenance mode lists candidates and waits for manual launch. Anyone with physical access to edit the boot entry can select it. On a normal boot the local root password is freshly randomized and locked in RAM, and the login consoles are disabled.
 
 ```sh
 appliance scan
 appliance start FILESYSTEM_UUID DEFINITION_SHA256
 appliance status
 virsh -c qemu:///system console example-appliance
-appliance stop
+appliance stop FILESYSTEM_UUID
 ```
 
-Use the filesystem UUID and definition digest printed together by `scan` for the intended drive. The `start` command approves that definition for this launch. Check the appliance's provenance separately. Discovery on boot and USB attachment is logged in the system journal. Run `scan` again to list candidates at the console. Only one guest can run at a time.
+Use the filesystem UUID and definition digest printed together by `scan` for the intended drive. The `start` command approves that definition for this launch. Run `appliance status` to list running guests. Running `appliance stop` without an ID requests shutdown of all guests.
 
 Use **Ctrl+]** to leave the guest's serial console. Wait for the safe-removal message before disconnecting the drive. A guest that shuts itself down is also released by the lifecycle monitor. If the drive disconnects during use, run `appliance status`, inspect the disk offline and use `appliance acknowledge-fault` after recovery.
 
@@ -85,7 +93,7 @@ The initial disk interface supports one to eight explicitly typed VirtIO VMDKs, 
 
 ## Networking
 
-Use `appliance-net status` to view interface state and default routes. Ethernet has the preferred route. Use `appliance-net wifi` to select a wireless network at the console. If settings fail following a hardware change, `appliance-net reset` clears the running Wi-Fi profiles and restarts network selection. Settings are volatile. The guest uses the host's libvirt NAT network.
+From the maintenance console, use `appliance-net status` to view interface state and default routes. Ethernet has the preferred route. Use `appliance-net wifi` to select a wireless network at the console. If settings fail following a hardware change, `appliance-net reset` clears the running Wi-Fi profiles and restarts network selection. Settings are volatile. The guest uses the host's libvirt NAT network.
 
 If Wi-Fi rejects a saved password, run `appliance-net reset`, reopen `appliance-net wifi` and enter the current password. If Ethernet has a link and a default route but its upstream connection fails, connect Wi-Fi first. Find the wired interface name with `appliance-net status`, then run `nmcli device disconnect WIRED_INTERFACE` to use Wi-Fi while the cable stays connected. Run `nmcli device connect WIRED_INTERFACE` to restore wired preference.
 
@@ -99,7 +107,7 @@ To boot the built ISO and test USB discovery, install `qemu-system-x86`, `qemu-u
 python3 tests/boot_image.py dist/BUILD_DIRECTORY/portable-appliance-launcher-amd64.hybrid.iso
 ```
 
-The test boots the BIOS image four times. It attaches an emulated USB SSD or removable flash drive at boot and after boot. It checks console authentication, rejects an unapproved digest, ignores alternate, nested and symlinked definitions on another USB drive, and compares the internal control disk byte-for-byte after shutdown.
+The test boots the BIOS image in maintenance mode four times. It attaches an emulated USB SSD or removable flash drive at boot and after boot. It checks console authentication, rejects an unapproved digest, ignores alternate, nested and symlinked definitions on another USB drive, and compares the internal control disk byte-for-byte after shutdown.
 
 With `ntfs-3g` installed on the test host, run `python3 tests/boot_ntfs.py PATH_TO_ISO` to check compressed NTFS discovery at boot and on hot-plug, read-only scanning, and refusal to write dirty or hibernated media. The guest portability test below also accepts `--filesystem ntfs`.
 

@@ -1,0 +1,20 @@
+[Unit]
+Description=Set a local root password for this maintenance boot
+ConditionKernelCommandLine=appliance.maintenance
+Before=getty-pre.target
+Wants=getty-pre.target
+After=systemd-remount-fs.service appliance-lifecycle.service
+
+[Service]
+Type=oneshot
+ExecStartPre=/bin/echo Choose the local root password for this boot.
+ExecStart=/usr/bin/passwd root
+StandardInput=tty-force
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/console
+TimeoutStartSec=infinity
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

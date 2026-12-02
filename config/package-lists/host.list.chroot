@@ -5,6 +5,7 @@ systemd-timesyncd
 udev
 apparmor
 apparmor-utils
+openssl
 network-manager
 wpasupplicant
 wireless-regdb

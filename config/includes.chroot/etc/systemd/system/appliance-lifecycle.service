@@ -1,13 +1,15 @@
 [Unit]
-Description=Discover portable appliances and stop the guest before host shutdown
-After=local-fs.target libvirtd.service
+Description=Start portable appliances and stop guests before host shutdown
+After=local-fs.target libvirtd.service appliance-console-setup.service
 Wants=libvirtd.service
 Before=umount.target
 
 [Service]
+StandardOutput=journal+console
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/local/sbin/appliance scan --automatic
+ExecStart=/usr/local/sbin/appliance discover
+ExecStartPost=/bin/echo Portable Appliance Launcher ready. Watching for appliance drives.
 ExecStop=/usr/local/sbin/appliance stop
 TimeoutStopSec=110
 

@@ -1,0 +1,8 @@
+#!/bin/bash
+set -euo pipefail
+
+# Install a fresh, locked shadow hash in the live overlay. The password only
+# crosses an anonymous pipe and is discarded even if the account is unlocked.
+hash=$(openssl rand -hex 32 | openssl passwd -6 -stdin)
+[[ $hash == '$6$'* ]]
+printf 'root:!%s\n' "$hash" | chpasswd --encrypted

@@ -1,8 +1,9 @@
 [Unit]
 Description=Discover appliances after USB partition %I appears
-After=dev-%i.device
-BindsTo=dev-%i.device
+After=dev-%i.device appliance-lifecycle.service
+Requires=appliance-lifecycle.service
 
 [Service]
+StandardOutput=journal+console
 Type=oneshot
-ExecStart=/usr/local/sbin/appliance scan --automatic
+ExecStart=/usr/local/sbin/appliance discover

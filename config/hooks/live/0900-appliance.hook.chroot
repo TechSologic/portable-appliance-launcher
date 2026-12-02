@@ -5,7 +5,7 @@ systemctl mask live-config.service NetworkManager-wait-online.service \
     libvirt-guests.service hibernate.target hybrid-sleep.target suspend-then-hibernate.target sleep.target \
     libvirtd-tcp.socket libvirtd-tls.socket
 systemctl enable NetworkManager.service apparmor.service libvirtd.socket appliance-console-setup.service \
-    appliance-lifecycle.service appliance-maintain.timer
+    appliance-maintenance-console.service appliance-lifecycle.service appliance-maintain.timer
 cat >> /etc/libvirt/qemu.conf <<'EOF'
 security_driver = "apparmor"
 security_require_confined = 1

@@ -22,8 +22,8 @@ def check_media(vm, fsid, digest, *, original_hash, state):
     result = guest_command(vm, f'! appliance start {fsid} {digest}')
     if not any(term in result.lower() for term in ("ntfs", "hibernat", "shut down windows")):
         raise RuntimeError("launch failed without an NTFS diagnostic")
-    guest_command(vm, 'test -z "$(virsh list --uuid)" && ! mountpoint -q /run/appliance-launcher/volume && '
-                      'test ! -f /run/appliance-launcher/session.json && test "$(sha256sum "$dev")" = "$before"')
+    guest_command(vm, f'test -z "$(virsh list --uuid)" && ! mountpoint -q /run/appliance-launcher/{fsid}/volume && '
+                      f'test ! -f /run/appliance-launcher/{fsid}/session.json && test "$(sha256sum "$dev")" = "$before"')
 
 
 if __name__ == "__main__":

@@ -62,7 +62,7 @@ def exercise(vm, fsid, digest, *, identity, mac, password, server, markers):
     result = guest_command(vm, "appliance stop")
     if "Safe to remove" not in result:
         raise RuntimeError("launcher did not confirm safe removal")
-    guest_command(vm, 'test -z "$(virsh list --uuid)" && ! mountpoint -q /run/appliance-launcher/volume')
+    guest_command(vm, f'test -z "$(virsh list --uuid)" && ! mountpoint -q /run/appliance-launcher/{fsid}/volume')
     guest_command(vm, f"test -z \"$(appliance scan --automatic)\" && appliance scan | grep -F {fsid}")
 
 

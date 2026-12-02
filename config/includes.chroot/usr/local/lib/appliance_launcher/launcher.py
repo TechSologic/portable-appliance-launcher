@@ -1,4 +1,4 @@
-"""USB discovery and the lifecycle of one transient libvirt domain."""
+"""USB discovery and the lifecycle of transient libvirt domains."""
 import argparse
 import contextlib
 import fcntl
@@ -18,12 +18,20 @@ from xml.etree import ElementTree as ET
 from definition import MARKER, compile_domain, definition_bytes, require
 
 RUN = Path("/run/appliance-launcher")
-VOLUME = RUN / "volume"
-STATE = RUN / "session.json"
-FAULT = RUN / "fault"
 PINNED = Path("/var/lib/libvirt/images/portable-appliance")
 SYS = Path("/sys/class/block")
 VIRSH = ("virsh", "-c", "qemu:///system")
+
+
+class AppliancePaths:
+    """Paths for one filesystem UUID already validated by USB discovery."""
+    def __init__(self, directory):
+        self.directory = directory
+        self.volume = directory / "volume"
+        self.state = directory / "session.json"
+        self.fault = directory / "fault"
+        self.attempt = directory / "last-attachment"
+        self.pinned = PINNED / directory.name
 
 
 def run(*args, **kwargs):
@@ -79,8 +87,8 @@ def partitions():
             yield candidate
 
 
-def mount_volume(part, readonly):
-    require(not VOLUME.is_mount() and part["number"] not in mounted().values(), "partition already mounted")
+def mount_volume(part, volume, readonly):
+    require(not volume.is_mount() and part["number"] not in mounted().values(), "partition already mounted")
     with contextlib.ExitStack() as stack:
         fd = os.open(part["device"], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         stack.callback(os.close, fd)
@@ -100,53 +108,56 @@ def mount_volume(part, readonly):
             # Use host ownership even when the drive carries its own NTFS user mapping.
             options = (f"{'ro' if readonly else 'rw'},{flags},norecover,usermapping=/dev/null,"
                        f"uid={qemu.pw_uid},gid={qemu.pw_gid},fmask=0177,dmask=0077,posix_nlink,streams_interface=none")
-            run("ntfs-3g", "-o", options, device, str(VOLUME), pass_fds=(fd,))
+            run("ntfs-3g", "-o", options, device, str(volume), pass_fds=(fd,))
         else:
             access = "ro,noload" if readonly else "rw"
-            run("mount", "-n", "-i", "-c", "-t", "ext4", "-o", f"{access},{flags}", device, str(VOLUME), pass_fds=(fd,))
+            run("mount", "-n", "-i", "-c", "-t", "ext4", "-o", f"{access},{flags}", device, str(volume), pass_fds=(fd,))
         try:
-            require(mounted().get(str(VOLUME)) == part["number"]
+            require(mounted().get(str(volume)) == part["number"]
                     and usb_partition(SYS / Path(part["device"]).name) == part, "unexpected mounted device")
-            require(bool(os.statvfs(VOLUME).f_flag & os.ST_RDONLY) == readonly,
+            require(bool(os.statvfs(volume).f_flag & os.ST_RDONLY) == readonly,
                     "volume could not be mounted in the requested mode; cleanly shut down Windows and safely eject it")
         except BaseException:
-            run("umount", str(VOLUME))
+            run("umount", str(volume))
             raise
 
 
 @contextlib.contextmanager
-def read_volume(part):
-    mount_volume(part, True)
+def read_volume(part, volume):
+    mount_volume(part, volume, True)
     try:
         yield
     finally:
-        run("umount", str(VOLUME))
+        run("umount", str(volume))
 
 
-def scan(automatic=False):
-    if STATE.exists():
-        print("Session in progress. Use appliance status.")
-        return
+def scan(automatic=False, launch=False):
     for part in partitions():
-        if automatic and (RUN / f"released-{part['diskseq']}").exists():
-            continue
-        if part["number"] in mounted().values():
+        paths = AppliancePaths(RUN / part["uuid"])
+        if paths.state.exists() or part["number"] in mounted().values():
             continue
         try:
-            with read_volume(part):
-                if (VOLUME / MARKER).is_symlink() or not (VOLUME / MARKER).is_file():
+            if automatic and (paths.fault.exists() or
+                              (paths.attempt.exists() and paths.attempt.read_text() == part["diskseq"])):
+                continue
+            paths.volume.mkdir(parents=True, exist_ok=True, mode=0o700)
+            with read_volume(part, paths.volume):
+                marker = paths.volume / MARKER
+                if marker.is_symlink() or not marker.is_file():
                     continue
-                xml, digest = definition_bytes(VOLUME)
-                compile_domain(VOLUME, xml, PINNED, lambda handle, dest: None)
+                xml, digest = definition_bytes(paths.volume)
+                compile_domain(paths.volume, xml, paths.pinned, lambda handle, dest: None)
                 print(f'{part["device"]}  {part["uuid"]}  {digest}', flush=True)
+            if launch:
+                start(part, digest)
         except (OSError, ValueError, ET.ParseError, subprocess.CalledProcessError) as exc:
-            print(f'{part["device"]}: {exc}', file=sys.stderr)
+            print(f'{part["device"]}: {exc}', file=sys.stderr, flush=True)
 
 
-def write_state(session):
-    temp = STATE.with_suffix(".tmp")
+def write_state(paths, session):
+    temp = paths.state.with_suffix(".tmp")
     temp.write_text(json.dumps(session))
-    temp.replace(STATE)
+    temp.replace(paths.state)
 
 
 def bind_file(handle, target):
@@ -156,18 +167,18 @@ def bind_file(handle, target):
         pass_fds=(handle.fileno(),))
 
 
-def cleanup(media_present=True):
+def cleanup(paths, media_present=True):
     for target in sorted(mounted(), key=len, reverse=True):
-        if target.startswith(str(PINNED) + "/"):
+        if target.startswith(str(paths.pinned) + "/"):
             run("umount", target)
-    if VOLUME.is_mount():
+    if paths.volume.is_mount():
         if media_present:
-            run("sync", "-f", str(VOLUME))
-        run("umount", str(VOLUME))
-    if PINNED.exists():
-        shutil.rmtree(PINNED)
-    (RUN / "domain.xml").unlink(missing_ok=True)
-    STATE.unlink(missing_ok=True)
+            run("sync", "-f", str(paths.volume))
+        run("umount", str(paths.volume))
+    if paths.pinned.exists():
+        shutil.rmtree(paths.pinned)
+    (paths.directory / "domain.xml").unlink(missing_ok=True)
+    paths.state.unlink(missing_ok=True)
 
 
 def prepare_network():
@@ -198,36 +209,47 @@ def prepare_network():
         virsh("net-start", "default")
 
 
-def start(fsid, digest):
-    require(not STATE.exists() and not FAULT.exists(), "use appliance status and resolve the existing session or fault")
-    require(re.fullmatch("[a-f0-9]{64}", digest), "expected the SHA-256 printed by appliance scan")
-    matches = [p for p in partitions() if p["uuid"] == fsid]
+def unique_partition(fsid):
+    matches = [part for part in partitions() if part["uuid"] == fsid]
     require(len(matches) == 1, "expected exactly one eligible USB partition with that filesystem UUID")
-    part = matches[0]
+    return matches[0]
+
+
+def start(part, digest):
+    require(unique_partition(part["uuid"]) == part, "USB device changed")
+    paths = AppliancePaths(RUN / part["uuid"])
+    require(not paths.state.exists() and not paths.fault.exists(), "resolve this appliance session or fault first")
+    require(re.fullmatch("[a-f0-9]{64}", digest), "expected the SHA-256 printed by appliance scan")
+    paths.volume.mkdir(parents=True, exist_ok=True, mode=0o700)
     require(os.access("/dev/kvm", os.R_OK | os.W_OK), "hardware virtualization is unavailable")
-    with read_volume(part):
-        xml, seen = definition_bytes(VOLUME)
-        require(seen == digest, "definition changed since approval")
-        _, identity, ram, cpus = compile_domain(VOLUME, xml, PINNED, lambda handle, dest: None)
-    free = int(re.search(r"^MemAvailable:\s+(\d+)", Path("/proc/meminfo").read_text(), re.M)[1]) // 1024
-    require(ram + 384 <= free and cpus <= len(os.sched_getaffinity(0)), "insufficient host memory or vCPUs")
-    require(not virsh("list", "--uuid"), "another guest is active")
+    with read_volume(part, paths.volume):
+        xml, seen = definition_bytes(paths.volume)
+        require(seen == digest, "definition changed after discovery")
+        _, identity, ram, cpus = compile_domain(paths.volume, xml, paths.pinned, lambda handle, dest: None)
+    memory = dict(re.findall(r"^(MemTotal|MemAvailable):\s+(\d+)", Path("/proc/meminfo").read_text(), re.M))
+    mac = ET.fromstring(xml).find("devices/interface/mac").get("address").lower()
+    sessions = [json.loads(file.read_text()) for file in RUN.glob("*/session.json")]
+    reserved = sum(session["ram"] for session in sessions)
+    headroom = min(int(memory["MemAvailable"]) // 1024, int(memory["MemTotal"]) // 1024 - reserved)
+    require(ram + 384 <= headroom and cpus <= len(os.sched_getaffinity(0)), "insufficient host memory or vCPUs")
+    require(all(session["mac"] != mac for session in sessions), "another appliance uses this MAC address")
     require(identity not in virsh("list", "--all", "--uuid").splitlines(), "domain UUID is already defined")
     require(ET.fromstring(xml).findtext("name") not in virsh("list", "--all", "--name").splitlines(),
             "domain name is already defined")
-    require(not PINNED.exists(), "stale disk bindings need operator inspection")
+    require(not paths.pinned.exists(), "stale disk bindings need operator inspection")
     prepare_network()
-    session = dict(part, domain=identity, token=os.urandom(16).hex())
-    write_state(session)
+    session = dict(part, domain=identity, ram=ram, mac=mac, token=os.urandom(16).hex())
+    paths.attempt.write_text(part["diskseq"])
+    write_state(paths, session)
     try:
-        mount_volume(part, False)
-        xml, seen = definition_bytes(VOLUME)
+        mount_volume(part, paths.volume, False)
+        xml, seen = definition_bytes(paths.volume)
         require(seen == digest, "definition changed while mounting read-write")
-        runtime, _, _, _ = compile_domain(VOLUME, xml, PINNED, bind_file)
+        runtime, _, _, _ = compile_domain(paths.volume, xml, paths.pinned, bind_file)
         domain = ET.fromstring(runtime)
         metadata = ET.SubElement(domain, "metadata")
         ET.SubElement(metadata, "{urn:portable-appliance-launcher}session").text = session["token"]
-        config = RUN / "domain.xml"
+        config = paths.directory / "domain.xml"
         config.write_bytes(ET.tostring(domain))
         run("virt-xml-validate", str(config), "domain")
         virsh("create", "--validate", str(config))
@@ -235,10 +257,10 @@ def start(fsid, digest):
         # A lost libvirt reply may follow a successful creation. Keep disks
         # mounted if the domain exists or its status cannot be established.
         if not running(session):
-            cleanup()
+            cleanup(paths)
         raise
     state = active_command(identity, "domstate", "--reason") or "stopped"
-    print(f"Domain {identity}: {state}")
+    print(f'Appliance {part["uuid"]}: domain {identity} {state}', flush=True)
 
 
 def active_command(identity, command, *args):
@@ -263,12 +285,7 @@ def running(session):
     return True
 
 
-def reconcile(action):
-    if not STATE.exists():
-        if action == "status":
-            print(FAULT.read_text().strip() if FAULT.exists() else "Idle")
-        return
-    session = json.loads(STATE.read_text())
+def reconcile(action, paths, session, deadline):
     # udev properties may be briefly unavailable during a change event.
     # Confirm removal or replacement against the kernel device generation.
     try:
@@ -278,28 +295,50 @@ def reconcile(action):
     except FileNotFoundError:
         present = False
     if not present:
-        if not FAULT.exists():
-            FAULT.write_text("USB media lost during a session. Inspect the disk offline before acknowledging the fault.\n")
+        if not paths.fault.exists():
+            paths.fault.write_text("USB media lost during a session. Inspect the disk offline before acknowledging the fault.\n")
         if running(session):
             active_command(session["domain"], "destroy")
-        print(FAULT.read_text().strip(), file=sys.stderr)
+        print(paths.fault.read_text().strip(), file=sys.stderr)
     elif action == "status":
         state = active_command(session["domain"], "domstate", "--reason") if running(session) else None
         print(f'{session["device"]}  {session["domain"]}  {state or "stopped"}')
         return
-    elif action == "stop" and running(session):
-        active_command(session["domain"], "shutdown")
-        deadline = time.monotonic() + 90
+    elif action == "stop":
         while running(session):
             require(time.monotonic() < deadline, "guest shutdown timed out; disk is still mounted")
             time.sleep(1)
     if not running(session):
-        cleanup(media_present=present)
+        cleanup(paths, media_present=present)
         if present:
-            # Closing a writable NTFS mount can queue another USB discovery event.
-            # A reattached disk receives a new kernel disk sequence number.
-            (RUN / f"released-{session['diskseq']}").touch()
-            print("Guest stopped and filesystem unmounted. Safe to remove.")
+            print(f'{session["uuid"]}: Guest stopped and filesystem unmounted. Safe to remove.', flush=True)
+
+
+def reconcile_all(action, fsid=None):
+    sessions = [(AppliancePaths(file.parent), json.loads(file.read_text()))
+                for file in sorted(RUN.glob("*/session.json")) if fsid is None or file.parent.name == fsid]
+    errors = []
+    deadline = time.monotonic() + 90
+    if action == "stop":
+        # Signal every guest first so the host shutdown budget is shared.
+        for paths, session in sessions:
+            try:
+                if running(session):
+                    active_command(session["domain"], "shutdown")
+            except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+                errors.append(f"{paths.directory.name}: {exc}")
+    for paths, session in sessions:
+        try:
+            reconcile(action, paths, session, deadline)
+        except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+            errors.append(f"{paths.directory.name}: {exc}")
+    if action == "status":
+        faults = sorted(RUN.glob("*/fault"))
+        for fault in faults:
+            print(f"{fault.parent.name}: {fault.read_text().strip()}")
+        if not sessions and not faults:
+            print("Idle")
+    require(not errors, "\n".join(errors))
 
 
 def main():
@@ -307,26 +346,33 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     discover = commands.add_parser("scan")
     discover.add_argument("--automatic", action="store_true", help="skip drives already released on this attachment")
-    for name in ("status", "stop", "maintain", "acknowledge-fault"):
+    for name in ("status", "maintain", "discover"):
         commands.add_parser(name)
+    for name in ("stop", "acknowledge-fault"):
+        commands.add_parser(name).add_argument("filesystem_uuid", nargs="?")
     launch = commands.add_parser("start", help="approve and start the definition shown by scan")
     launch.add_argument("filesystem_uuid")
     launch.add_argument("sha256")
     args = parser.parse_args()
     require(os.geteuid() == 0, "run from the local root console")
     RUN.mkdir(mode=0o700, exist_ok=True)
-    VOLUME.mkdir(mode=0o700, exist_ok=True)
     with (RUN / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if args.command == "scan":
+        if args.command == "discover":
+            maintenance = "appliance.maintenance" in Path("/proc/cmdline").read_text().split()
+            scan(automatic=True, launch=not maintenance)
+        elif args.command == "scan":
             scan(automatic=args.automatic)
         elif args.command == "start":
-            start(args.filesystem_uuid, args.sha256)
+            start(unique_partition(args.filesystem_uuid), args.sha256)
         elif args.command == "acknowledge-fault":
-            require(not STATE.exists(), "session still needs cleanup")
-            FAULT.unlink(missing_ok=True)
+            faults = [f for f in RUN.glob("*/fault") if args.filesystem_uuid in (None, f.parent.name)]
+            require(len(faults) <= 1, "specify the filesystem UUID of the recovered appliance")
+            for fault in faults:
+                require(not fault.with_name("session.json").exists(), "session still needs cleanup")
+                fault.unlink()
         else:
-            reconcile(args.command)
+            reconcile_all(args.command, getattr(args, "filesystem_uuid", None))
 
 
 if __name__ == "__main__":

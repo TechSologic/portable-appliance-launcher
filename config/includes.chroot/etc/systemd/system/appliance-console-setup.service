@@ -1,18 +1,12 @@
 [Unit]
-Description=Set the local root password for this boot
+Description=Secure the local root account for unattended boot
+ConditionKernelCommandLine=!appliance.maintenance
+After=systemd-remount-fs.service
 Before=getty-pre.target
-Wants=getty-pre.target
-After=systemd-remount-fs.service appliance-lifecycle.service
 
 [Service]
 Type=oneshot
-ExecStartPre=/bin/echo Choose the local root password for this boot.
-ExecStart=/usr/bin/passwd root
-StandardInput=tty-force
-StandardOutput=tty
-StandardError=tty
-TTYPath=/dev/console
-TimeoutStartSec=infinity
+ExecStart=/usr/local/sbin/appliance-secure-root
 RemainAfterExit=yes
 
 [Install]
