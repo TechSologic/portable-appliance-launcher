@@ -17,7 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 MARKER = "portable-appliance-launcher.xml"
 
 
-def appliance_disk(directory, name, files=None, invalid_marker=False, filesystem="ext4", extra_mib=1024):
+def appliance_disk(directory, name, files=None, invalid_marker=False, filesystem="ext4", extra_mib=1024,
+                   dirty_ntfs=False):
     fsid = str(uuid.uuid4())
     if files is None:
         files = directory / (name + "-files")
@@ -51,6 +52,8 @@ def appliance_disk(directory, name, files=None, invalid_marker=False, filesystem
         subprocess.run(["ntfslabel", "-f", "--new-serial=" + secrets.token_hex(8), str(part)], check=True)
         for source in sorted(files.iterdir()):
             subprocess.run(["ntfscp", "-f", str(part), str(source), "/" + source.name], check=True)
+        if dirty_ntfs:
+            subprocess.run(["ntfsfix", str(part)], check=True)
         fsid = subprocess.check_output(["blkid", "-p", "-o", "value", "-s", "UUID", str(part)], text=True).strip()
         with part.open("rb") as src, image.open("r+b") as dest:
             dest.seek(1024**2)

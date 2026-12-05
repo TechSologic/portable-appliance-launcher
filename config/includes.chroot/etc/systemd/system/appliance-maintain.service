@@ -3,7 +3,8 @@ Description=Release a stopped appliance or handle a disconnected drive
 After=appliance-lifecycle.service
 
 [Service]
-StandardOutput=journal+console
+StandardOutput=journal
+Environment=APPLIANCE_LOCAL_SCREEN=1
 Type=oneshot
 ExecStart=/usr/local/sbin/appliance maintain
 # A new device can arrive while systemd is coalescing reload requests.

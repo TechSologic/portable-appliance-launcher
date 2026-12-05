@@ -1,5 +1,53 @@
 # Development image validation
 
+## NTFS recovery and local startup messages
+
+The unsigned `ntfs-recovery-20261204` ISO has SHA-256 `c19c7350bce03724ea94a7c032c9d301e029fc6adbf3773634abce0f4a4223e8`. The launcher, progress and disk-growth Python modules, both systemd units and the compiled NTFS helper in the ISO matched the build sources and helper binary.
+
+On the preceding per-disk-growth image, hot-plugging a disposable NTFS appliance with the dirty flag set reached read-only discovery. The journal recorded rejection before the writable mount, the disk hash stayed unchanged and no VM started. On the new image the same sequence displayed the search and wait messages on the active local console. After hot-plug, the console reported discovery, the filesystem check, the cleared flag and guest startup. An ext4 guest also launched normally. The four-disk test on clean compressed NTFS verified guest data, disk capacities and a repeat launch.
+
+Seven virtual USB cases exercised the packaged launcher. It started the appliance with a dirty flag alone and with a dirty flag plus a blank backup boot sector. Both retained the original XML and VMDK contents after shutdown. The repaired backup matched the primary sector byte-for-byte. Hibernation with and without the dirty flag, inconsistent cluster allocation, an unreadable journal and conflicting boot-sector copies all left the partition hash unchanged and the guest stopped. In every case, scanning and supplying the wrong XML digest left the partition unchanged.
+
+A default boot with no keyboard input displayed the waiting prompt on VGA. Connecting a dirty, hibernated appliance then displayed the Windows recovery instructions on that screen. A separate emulated AMD host displayed the running guest's QR after recovering a dirty NTFS drive. These checks used disposable virtual drives. Physical USB recovery remains untested.
+
+## Disk sizing compatibility
+
+All three builds below use the ISO filename `portable-appliance-launcher-amd64.hybrid.iso`. Identify the image with `sha256sum portable-appliance-launcher-amd64.hybrid.iso`. On an already booted launcher, use `sha256sum /usr/local/lib/appliance_launcher/definition.py` in the [maintenance console](../README.md#maintenance-console) and compare the first 12 characters. The parser hash identifies the validator for diagnosis. Use the signed ISO verification procedure to authenticate a release download.
+
+| Build | Disk sizing syntax | ISO SHA-256 prefix | Booted parser SHA-256 prefix |
+| --- | --- | --- | --- |
+| Signed `v0.1.0-alpha.7` | Uses the existing VMDK capacities. Rejects a disk `size` attribute. | `b48308fffc46` | `22bcbc7dd48d` |
+| Unsigned `vmdk-growth-20261202` | Accepts sizing in the earlier storage metadata. Rejects `size` on a device disk and gives each auto disk its own budget. | `c76baf91ac0e` | `55662770420e` |
+| Unsigned `per-disk-growth-20261202` | Accepts `size` on each device disk. Grows fixed disks first, then divides one budget among auto disks in their original proportions. | `4bb236dbbb81` | `cd3571825507` |
+
+The local development artifact is under `dist/per-disk-growth-20261202/` in the build workspace. A fresh checkout can produce its own ISO with the [source build instructions](../README.md#build-from-source). The full ISO hashes and test observations for these three builds follow.
+
+## Per-disk sizing and proportional growth
+
+The local unsigned development ISO has SHA-256 `4bb236dbbb8193abf51c901e76a801551cd382c2de32c18b2f237bd364e4424f`. Its packaged parser, growth helper and launcher matched the tested sources byte-for-byte. All 19 unit tests passed.
+
+The previous disk-growth ISO rejected a `size` attribute on `<devices><disk>` during USB discovery. With its supported metadata syntax, the running guest received 280,381,440 bytes across four disks on a compressed NTFS test drive. The intended shared budget was 125,510,656 bytes. Each of the two auto disks had received the whole budget before the fixed and unsized disks were counted.
+
+The revised ISO ran the same four-disk layout on virtual ext4 and compressed NTFS drives. On NTFS the 4 MiB fixed disk grew to 24 MiB first, the unsized disk kept its 4 MiB capacity, and the 8 MiB and 16 MiB auto disks grew to 32,050,176 and 64,100,352 bytes. The four guest-visible capacities totaled 125,510,656 bytes, exactly the shared budget. A repeat launch retained all four inodes.
+
+On ext4, the test filled the disposable drive so the fixed disk and first auto disk completed before the second auto copy failed. After freeing space and booting a fresh launcher VM, only the second auto disk needed growth. The four final capacities totaled the 102,422,528-byte budget and the auto disks retained their 1:2 proportions to within one sector. Both tests verified data inside the grown disks and the SHA-256 of the unsized disk. Run `tests/boot_disk_growth.py` with each filesystem to repeat the checks.
+
+A normal unattended boot on a hardware-accelerated launcher VM selected the four-disk ext4 appliance and started its domain. Libvirt reported 23,244,800 and 46,489,088 bytes for the two auto disks, 8 MiB for the fixed disk and 2 MiB for the unsized disk. Their sum matched the 80,219,648-byte USB budget. On a software-emulated AMD host, the initial test deadline expired during service startup. A trace observed the start job in progress, then verified the final capacities and decoded the running guest's QR from the launcher monitor.
+
+## First XML-directed VMDK growth build
+
+The local unsigned development ISO has SHA-256 `c76baf91ac0edf49169a4edf81d065e6aa1e39fdd1e98c65063d98027b3710be`. The parser, growth helper and launcher extracted from its SquashFS matched the tested sources byte-for-byte. All 16 definition and lifecycle tests passed.
+
+On the alpha.7 ISO, read-only USB discovery rejected the new storage metadata before listing the appliance. A disposable Debian 13 trial with QEMU 10.0.13 confirmed that the VMDK driver refused in-place resizing. Creating a larger monolithicSparse VMDK, converting into it and comparing the guest-visible contents preserved markers at the first and last sectors of the original disk. The new tail read back as zero.
+
+On virtual ext4 and compressed NTFS USB storage, the growth test compared the entire partition hash before and after discovery. It started a domain with an 8 MiB boot disk set to `auto` and a 4 MiB secondary disk set to `24MiB` in the domain-level metadata. A second launch retained both VMDK inodes. Offline reads recovered the original marker and a zero-filled final sector.
+
+With only 2 MiB free on an ext4 test drive, conversion reported insufficient space. The launcher released the mount, the original VMDK retained its SHA-256 and the staging file was removed. Freeing space and retrying started the guest.
+
+On a normal boot with a virtual ext4 USB drive and simulated AMD virtualization, the launcher automatically selected and grew a 2 MiB test guest to 51,922,944 bytes. The running domain reported exactly 90% of the mounted filesystem's total bytes rounded down to a sector. The guest's QR decoded from the launcher monitor.
+
+A separate KVM trial used a disposable copy of the UnoLock Flatcar UEFI appliance. On a 36 GiB ext4 image, the launcher's growth code enlarged the 20 GiB VMDK to 33,956,374,016 bytes. After a boot and ACPI shutdown, offline GPT and ext4 superblock inspection showed the root filesystem grew from 6,627,000,320 to 27,442,601,984 bytes.
+
 ## v0.1.0-alpha.7
 
 The signed 657,457,152-byte image was built from `5f801d03a3398f21a1d1924c23d8adfb6b0a258f`. Its SHA-256 is `b48308fffc466be907986f5db60c0cbfa258ed7c90b55e0ea51e9d6d5878d65c`.
@@ -92,4 +140,4 @@ In both slow Intel simulations, Debian initially timed out waiting for its EFI p
 
 During host poweroff, Debian reported that the read-only live medium and its loop device were busy. The appliance volume had already been released in the two-host portability trial.
 
-The README includes the commands for the hardware-accelerated VM tests. The live image and package manifest identify the exact build under test. Physical PC boot coverage, physical wireless adapter coverage and production verification of the complete boot chain remain open. The operator approves each appliance launch at the local console.
+These alpha.1 trials used local console approval. Current builds automatically start an eligible appliance on normal boot. Boot with `appliance.maintenance` to select it manually. The [test instructions](../README.md#test-the-launcher) cover the VM harnesses. Physical hardware qualification and production verification of the complete boot chain remain open.

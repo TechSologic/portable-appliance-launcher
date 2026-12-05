@@ -28,7 +28,7 @@ def test_card(payload):
     return pixels
 
 
-def fixture(directory, name, filesystem, bootsector):
+def fixture(directory, name, filesystem, bootsector, *, dirty_ntfs=False):
     files = directory / (name + "-files")
     files.mkdir()
     domain = ET.parse(ROOT / "examples" / MARKER)
@@ -49,7 +49,7 @@ def fixture(directory, name, filesystem, bootsector):
         f.write(test_card(payload))
         f.truncate(2 * 1024**2)
     subprocess.run(["qemu-img", "convert", "-f", "raw", "-O", "vmdk", str(raw), str(files / "system.vmdk")], check=True)
-    image, _ = appliance_disk(directory, name, files, filesystem=filesystem, extra_mib=32)
+    image, _ = appliance_disk(directory, name, files, filesystem=filesystem, extra_mib=32, dirty_ntfs=dirty_ntfs)
     return image, bytes(record), payload
 
 

@@ -5,11 +5,22 @@
   <vcpu>2</vcpu>
   <os><type arch="x86_64">hvm</type><boot dev="hd"/></os>
   <devices>
+    <!-- Per-disk sizing needs a compatible launcher. See "Grow a VMDK automatically" in the README.
+         Omit size to keep capacity, or set a fixed minimum such as size="64GiB".
+         Disks with size="auto" share the remaining budget in proportion to their virtual capacities. -->
     <disk type="file" device="disk">
       <driver name="qemu" type="vmdk"/>
       <source file="system.vmdk"/>
       <target dev="vda" bus="virtio"/>
     </disk>
+    <!-- Uncomment this disk if the appliance also has a data.vmdk to grow automatically. -->
+    <!--
+    <disk type="file" device="disk" size="auto">
+      <driver name="qemu" type="vmdk"/>
+      <source file="data.vmdk"/>
+      <target dev="vdb" bus="virtio"/>
+    </disk>
+    -->
     <interface type="network">
       <mac address="52:54:00:42:01:01"/>
       <source network="default"/>

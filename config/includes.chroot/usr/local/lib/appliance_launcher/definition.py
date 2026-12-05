@@ -1,4 +1,5 @@
 """Validate the portable subset before passing a reconstructed definition to libvirt."""
+from dataclasses import dataclass
 import hashlib
 import os
 from pathlib import Path
@@ -14,6 +15,10 @@ DISPLAY_SOCKET = "/run/portable-appliance-display/guest.sock"
 MARKER = "portable-appliance-launcher.xml"
 MAX_XML = 65536
 NAME = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,62}"
+NS = "{urn:portable-appliance-launcher}"
+MAX_VMDK_BYTES = 4 * 1024**4
+# A monolithicSparse grain table stores file offsets in 32-bit sectors.
+MAX_EXTENT_BYTES = 2**32 * 512
 
 
 def require(condition, message):
@@ -58,7 +63,7 @@ def check_vmdk(handle, basename):
     header = handle.read(512)
     require(len(header) == 512 and header[:4] == b"KDMV", "expected sparse VMDK header")
     version, flags, capacity, grain, offset, count = struct.unpack_from("<IIQQQQ", header, 4)
-    require(version == 1 and flags in (1, 3) and 0 < capacity <= 2**33 and
+    require(version == 1 and flags in (1, 3) and 0 < capacity <= MAX_VMDK_BYTES // 512 and
             8 <= grain <= 2048 and grain & (grain - 1) == 0 and offset == 1 and
             1 <= count <= 128, "unsupported sparse VMDK geometry or flags")
     descriptor = handle.read(count * 512)
@@ -91,6 +96,7 @@ def check_vmdk(handle, basename):
     require(len(extents) == 1 and re.fullmatch(
         rf'RW\s+{capacity}\s+SPARSE\s+"{re.escape(basename)}"', extents[0]),
         "expected a single sparse extent naming the disk itself")
+    return capacity * 512
 
 
 def layout(node, attributes=(), children=(), repeated=(), text=False):
@@ -115,11 +121,113 @@ def leaf(node, tag, attributes=(), text=False):
     return item
 
 
+def legacy_disk_sizes(domain):
+    metadata = domain.find("metadata")
+    if metadata is None:
+        return {}
+    layout(metadata, children=(NS + "storage",))
+    storage = child(metadata, NS + "storage")
+    layout(storage, children=(NS + "disk",), repeated=(NS + "disk",))
+    sizes = {}
+    for disk in storage:
+        layout(disk, ("target", "size"))
+        target = disk.get("target", "")
+        require(re.fullmatch("vd[a-h]", target) and target not in sizes, "invalid or duplicate storage target")
+        sizes[target] = disk.get("size", "")
+    domain.remove(metadata)
+    return sizes
+
+
+@dataclass
+class GrowthPlan:
+    targets: dict
+    checkpoint: str | None = None
+    save_weights: bytes | None = None
+
+
+def proportional_targets(sizes, budget_sectors):
+    total = sum(sizes.values())
+    if budget_sectors * 512 <= total:
+        return sizes.copy()
+    shares = {}
+    remainders = {}
+    for path, size in sizes.items():
+        shares[path], remainders[path] = divmod(budget_sectors * size, total)
+    # Award the remaining sectors to the largest fractional shares. XML disk
+    # order breaks ties, so repeated calculations produce identical targets.
+    extra = budget_sectors - sum(shares.values())
+    for path in sorted(shares, key=remainders.get, reverse=True)[:extra]:
+        shares[path] += 1
+    return {path: sectors * 512 for path, sectors in shares.items()}
+
+
+def read_growth_weights(root, name, auto):
+    try:
+        with open_regular(root, name) as handle:
+            record = handle.read(257)
+    except FileNotFoundError:
+        return {}
+    entries = record.split()
+    require(len(record) <= 256 and len(entries) == len(auto) and
+            all(re.fullmatch(rb"[1-9][0-9]{0,12}", value) for value in entries),
+            f"invalid VMDK growth checkpoint {name}")
+    saved = dict(zip(auto, map(int, entries)))
+    require(all(size <= MAX_VMDK_BYTES and size % 512 == 0 for size in saved.values()),
+            f"invalid VMDK growth checkpoint {name}")
+    return saved
+
+
+def disk_growth_plan(root, xml, disks):
+    targets = {}
+    auto = {}
+    reserved = 0
+    for path, (current, setting) in disks.items():
+        if setting == "auto":
+            auto[path] = current
+            continue
+        capacity = current
+        if setting is not None:
+            match = re.fullmatch(r"([1-9][0-9]{0,6})(MiB|GiB|TiB)", setting)
+            require(match, "expected disk size auto or a positive size in MiB, GiB or TiB")
+            unit = {"MiB": 1024**2, "GiB": 1024**3, "TiB": 1024**4}[match[2]]
+            capacity = max(current, int(match[1]) * unit)
+            if capacity > current:
+                targets[path] = capacity
+        reserved += capacity
+
+    plan = GrowthPlan(targets)
+    if auto:
+        fs = os.statvfs(root)
+        budget = max(0, fs.f_blocks * fs.f_frsize * 9 // (10 * 512) - reserved // 512)
+        weights = auto
+        if len(auto) > 1:
+            # Bind the original ratio to this definition and post-fixed budget.
+            # A reboot between disk replacements must finish the original split.
+            key = hashlib.sha256(xml + b"\0" + str(budget).encode()).hexdigest()[:32]
+            name = f"pal-growth-{key}.pending"
+            saved = read_growth_weights(root, name, auto)
+            if saved:
+                expected = proportional_targets(saved, budget)
+                plan.checkpoint = name
+                if all(current in (saved[path], expected[path]) for path, current in auto.items()):
+                    weights = saved
+            if weights is auto and budget * 512 > sum(auto.values()):
+                plan.checkpoint = name
+                plan.save_weights = (" ".join(map(str, auto.values())) + "\n").encode()
+        for path, capacity in proportional_targets(weights, budget).items():
+            if capacity > auto[path]:
+                targets[path] = capacity
+    for path, capacity in targets.items():
+        require(capacity < MAX_EXTENT_BYTES, f"{path}: growth must fit in a single 2 TiB VMDK extent")
+    return plan
+
+
 def compile_domain(root, xml, pinned, bind_file):
     """bind_file receives an open file and a host-owned destination, or does a dry run."""
     domain = fromstring(xml, forbid_dtd=True)
     require(domain.tag == "domain" and domain.attrib == {"type": "kvm"}, "expected KVM domain")
-    layout(domain, ("type",), ("name", "uuid", "memory", "vcpu", "os", "devices"))
+    layout(domain, ("type",), ("name", "uuid", "memory", "vcpu", "os", "devices", "metadata"))
+    legacy_sizes = legacy_disk_sizes(domain)
     name = leaf(domain, "name", text=True).text or ""
     require(re.fullmatch(NAME, name), "invalid domain name")
     identity = str(uuid.UUID(leaf(domain, "uuid", text=True).text or ""))
@@ -157,28 +265,33 @@ def compile_domain(root, xml, pinned, bind_file):
     layout(devices, children=("disk", "interface", "console"), repeated=("disk",))
     disks = devices.findall("disk")
     require(1 <= len(disks) <= 8, "expected one to eight disks")
-    targets, files = set(), set()
+    targets = set()
+    sizing = {}
     for index, disk in enumerate(disks):
-        layout(disk, ("type", "device"), ("driver", "source", "target"))
+        layout(disk, ("type", "device", "size"), ("driver", "source", "target"))
+        size = disk.attrib.pop("size", None)
         require(disk.attrib == {"type": "file", "device": "disk"}, "expected a file disk")
         require(leaf(disk, "driver", ("name", "type")).attrib == {"name": "qemu", "type": "vmdk"},
                 "expected explicitly typed VMDK")
         source = leaf(disk, "source", ("file",))
         relative = source.get("file", "")
         basename = relative.split("/")[-1]
-        require(relative.endswith(".vmdk") and relative not in files, "invalid or duplicate disk path")
-        files.add(relative)
+        require(relative.endswith(".vmdk") and relative not in sizing, "invalid or duplicate disk path")
         target = leaf(disk, "target", ("dev", "bus"))
         dev = target.get("dev", "")
         require(target.get("bus") == "virtio" and re.fullmatch("vd[a-h]", dev) and dev not in targets,
                 "expected a unique VirtIO disk target")
         targets.add(dev)
+        if dev in legacy_sizes:
+            require(size is None, f"{dev}: disk size specified twice")
+            size = legacy_sizes.pop(dev)
         with open_regular(root, relative) as handle:
-            check_vmdk(handle, basename)
+            sizing[relative] = (check_vmdk(handle, basename), size)
             dest = pinned / f"disk-{index}" / basename
             bind_file(handle, dest)
             source.set("file", str(dest))
         ET.SubElement(disk, "backingStore")
+    require(not legacy_sizes, "storage target does not name a defined disk")
 
     nic = child(devices, "interface")
     layout(nic, ("type",), ("mac", "source", "model"))
@@ -198,4 +311,4 @@ def compile_domain(root, xml, pinned, bind_file):
     ET.SubElement(ET.SubElement(domain, "features"), "acpi")
     cpu = ET.SubElement(domain, "cpu", mode="custom", match="exact")
     ET.SubElement(cpu, "model", fallback="forbid").text = "qemu64"
-    return ET.tostring(domain), identity, ram, cpus
+    return ET.tostring(domain), identity, ram, cpus, disk_growth_plan(root, xml, sizing)

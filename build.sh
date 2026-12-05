@@ -8,7 +8,7 @@ if [[ $EUID != 0 || $ID != debian || ${VERSION_CODENAME:-} != trixie || $(dpkg -
     echo "Run as root in a dedicated Debian 13 amd64 build environment." >&2
     exit 1
 fi
-for tool in lb debootstrap xorriso unsquashfs git sha256sum; do
+for tool in lb debootstrap xorriso unsquashfs git sha256sum cc; do
     command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }
 done
 git_source=(git -c "safe.directory=$repo" -C "$repo")
@@ -40,6 +40,8 @@ lb config --ignore-system-defaults --distribution trixie --architecture amd64 \
     --apt-recommends false --firmware-binary false --firmware-chroot false \
     --chroot-squashfs-compression-type zstd --memtest none
 tar -C "$repo/config" --exclude=__pycache__ -cf - . | tar -C config -xf -
+cc -O2 -Wall -Wextra -Werror -o config/includes.chroot/usr/local/lib/appliance_launcher/ntfs-repair \
+    "$repo/src/ntfs-repair.c" -lntfs-3g
 lb build 2>&1 | tee build.log
 image=portable-appliance-launcher-amd64.hybrid.iso
 test -s "$image"

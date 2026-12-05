@@ -18,6 +18,7 @@ firmware-atheros
 firmware-brcm80211
 qemu-system-x86
 qemu-utils
+bubblewrap
 ntfs-3g
 seabios
 ovmf

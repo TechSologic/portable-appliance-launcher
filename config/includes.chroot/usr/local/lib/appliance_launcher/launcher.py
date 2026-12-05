@@ -16,11 +16,14 @@ import time
 from xml.etree import ElementTree as ET
 
 from definition import DISPLAY_SOCKET, MARKER, compile_domain, definition_bytes, require
+from growth import grow_disks
+from progress import report
 
 RUN = Path("/run/appliance-launcher")
 PINNED = Path("/var/lib/libvirt/images/portable-appliance")
 SYS = Path("/sys/class/block")
 VIRSH = ("virsh", "-c", "qemu:///system")
+WINDOWS_CHECK = "In Windows, run chkdsk X: /f using the appliance drive's letter, then safely eject it."
 
 
 class AppliancePaths:
@@ -87,6 +90,40 @@ def partitions():
             yield candidate
 
 
+def ntfs_flags(device, fd):
+    # ntfsinfo always opens read-only. --force lets it report a scheduled check.
+    result = subprocess.run(["ntfsinfo", "--force", "-m", device], pass_fds=(fd,),
+                            capture_output=True, text=True, env={**os.environ, "LC_ALL": "C"})
+    flags = re.search(r"^\s*Volume Flags:\s*0x([0-9a-fA-F]+)\b", result.stdout, re.M)
+    require(result.returncode == 0 and flags, WINDOWS_CHECK)
+    return int(flags[1], 16)
+
+
+def prepare_ntfs(part, device, fd):
+    flags = ntfs_flags(device, fd)
+    if flags == 0:
+        return
+    require(flags == 1, WINDOWS_CHECK)
+    report("The NTFS appliance drive is marked dirty. Checking it. Keep the drive connected.")
+    # Information mode walks the MFT and checks cluster allocation against the
+    # bitmap. --force admits the dirty flag for this read-only check only.
+    check = subprocess.run(["ntfsresize", "--info", "--no-action", "--force", "--no-progress-bar", device],
+                           pass_fds=(fd,), stdout=subprocess.DEVNULL)
+    require(check.returncode == 0, WINDOWS_CHECK)
+    require(usb_partition(SYS / Path(part["device"]).name) == part and part["number"] not in mounted().values(),
+            "The appliance drive changed during its filesystem check.")
+    helper = Path(__file__).with_name("ntfs-repair")
+    result = subprocess.run([helper, device], pass_fds=(fd,), capture_output=True, text=True)
+    if result.stdout.strip():
+        report(result.stdout.strip())
+    if result.returncode:
+        if result.stderr:
+            print(result.stderr.rstrip(), file=sys.stderr, flush=True)
+        raise ValueError("NTFS recovery stopped. If Windows was hibernated, resume it first. " + WINDOWS_CHECK)
+    require(ntfs_flags(device, fd) == 0, WINDOWS_CHECK)
+    report("NTFS check finished. The dirty flag was cleared.")
+
+
 def mount_volume(part, volume, readonly):
     require(not volume.is_mount() and part["number"] not in mounted().values(), "partition already mounted")
     with contextlib.ExitStack() as stack:
@@ -99,16 +136,18 @@ def mount_volume(part, volume, readonly):
         flags = "nodev,nosuid,noexec"
         if part["filesystem"] == "ntfs":
             if not readonly:
-                volume_info = subprocess.run(["ntfsinfo", "-m", device], pass_fds=(fd,), capture_output=True,
-                                             text=True, env={**os.environ, "LC_ALL": "C"})
-                volume_flags = re.search(r"^\s*Volume Flags:\s*0x([0-9a-fA-F]+)\s*$", volume_info.stdout, re.M)
-                require(volume_info.returncode == 0 and volume_flags and not int(volume_flags[1], 16) & 1,
-                        "NTFS volume is dirty or unreadable; check it in Windows and safely eject it")
+                prepare_ntfs(part, device, fd)
             qemu = pwd.getpwnam("libvirt-qemu")
             # Use host ownership even when the drive carries its own NTFS user mapping.
             options = (f"{'ro' if readonly else 'rw'},{flags},norecover,usermapping=/dev/null,"
                        f"uid={qemu.pw_uid},gid={qemu.pw_gid},fmask=0177,dmask=0077,posix_nlink,streams_interface=none")
-            run("ntfs-3g", "-o", options, device, str(volume), pass_fds=(fd,))
+            try:
+                run("ntfs-3g", "-o", options, device, str(volume), pass_fds=(fd,))
+            except subprocess.CalledProcessError:
+                if readonly:
+                    raise
+                raise ValueError("NTFS refused write access. If Windows was hibernated, resume it first. " +
+                                 WINDOWS_CHECK) from None
         else:
             access = "ro,noload" if readonly else "rw"
             # The kernel retains this source name in /proc/mounts. A source
@@ -141,6 +180,8 @@ def read_volume(part, volume):
 def scan(automatic=False, launch=False):
     if launch and any(RUN.glob("*/session.json")):
         return
+    searching = False
+    waiting = launch
     for part in partitions():
         paths = AppliancePaths(RUN / part["uuid"])
         if paths.state.exists() or part["number"] in mounted().values():
@@ -148,7 +189,11 @@ def scan(automatic=False, launch=False):
         try:
             if automatic and (paths.fault.exists() or
                               (paths.attempt.exists() and paths.attempt.read_text() == part["diskseq"])):
+                waiting = False  # Keep the failure or safe-removal message on screen.
                 continue
+            if launch and not searching:
+                report("Searching for an appliance drive...")
+                searching = True
             paths.volume.mkdir(parents=True, exist_ok=True, mode=0o700)
             with read_volume(part, paths.volume):
                 marker = paths.volume / MARKER
@@ -158,12 +203,18 @@ def scan(automatic=False, launch=False):
                 compile_domain(paths.volume, xml, paths.pinned, lambda handle, dest: None)
                 print(f'{part["device"]}  {part["uuid"]}  {digest}', flush=True)
             if launch:
+                report("Appliance drive found. Preparing the appliance...")
                 start(part, digest)
                 return
         except (OSError, ValueError, ET.ParseError, subprocess.CalledProcessError) as exc:
-            print(f'{part["device"]}: {exc}', file=sys.stderr, flush=True)
+            waiting = False
+            report(f'{part["device"]}: {exc}', error=True)
             if launch and paths.state.exists():
                 return  # Creation or cleanup is unresolved. Keep the only slot reserved.
+    if waiting:
+        if not searching:
+            report("Searching for an appliance drive...")
+        report("Waiting for an appliance drive. Connect the USB drive containing your appliance.")
 
 
 def write_state(paths, session):
@@ -239,7 +290,7 @@ def start(part, digest):
     with read_volume(part, paths.volume):
         xml, seen = definition_bytes(paths.volume)
         require(seen == digest, "definition changed after discovery")
-        _, identity, ram, cpus = compile_domain(paths.volume, xml, paths.pinned, lambda handle, dest: None)
+        _, identity, ram, cpus, _ = compile_domain(paths.volume, xml, paths.pinned, lambda handle, dest: None)
     available = re.search(r"^MemAvailable:\s+(\d+)", Path("/proc/meminfo").read_text(), re.M)
     require(available and ram + 384 <= int(available[1]) // 1024 and cpus <= len(os.sched_getaffinity(0)),
             "insufficient host memory or vCPUs")
@@ -255,13 +306,16 @@ def start(part, digest):
         mount_volume(part, paths.volume, False)
         xml, seen = definition_bytes(paths.volume)
         require(seen == digest, "definition changed while mounting read-write")
-        runtime, _, _, _ = compile_domain(paths.volume, xml, paths.pinned, bind_file)
+        runtime, _, _, _, growth = compile_domain(paths.volume, xml, paths.pinned, lambda handle, dest: None)
         domain = ET.fromstring(runtime)
         metadata = ET.SubElement(domain, "metadata")
         ET.SubElement(metadata, "{urn:portable-appliance-launcher}session").text = session["token"]
         config = paths.directory / "domain.xml"
         config.write_bytes(ET.tostring(domain))
         run("virt-xml-validate", str(config), "domain")
+        grow_disks(paths.volume, growth)
+        compile_domain(paths.volume, xml, paths.pinned, bind_file)
+        report("Starting the appliance...")
         virsh("create", "--validate", str(config))
     except BaseException:
         # A lost libvirt reply may follow a successful creation. Keep disks
@@ -311,7 +365,7 @@ def reconcile(action, paths, session, deadline):
             paths.fault.write_text("USB media lost during a session. Inspect the disk offline before acknowledging the fault.\n")
         if running(session):
             active_command(session["domain"], "destroy")
-        print(paths.fault.read_text().strip(), file=sys.stderr)
+        report(paths.fault.read_text().strip(), error=True)
     elif action == "status":
         state = active_command(session["domain"], "domstate", "--reason") if running(session) else None
         print(f'{session["device"]}  {session["domain"]}  {state or "stopped"}')
@@ -325,7 +379,7 @@ def reconcile(action, paths, session, deadline):
         Path(DISPLAY_SOCKET).unlink(missing_ok=True)
         cleanup(paths, media_present=present)
         if present:
-            print(f'{session["uuid"]}: Guest stopped and filesystem unmounted. Safe to remove.', flush=True)
+            report(f'{session["uuid"]}: Guest stopped and filesystem unmounted. Safe to remove.')
 
 
 def reconcile_all(action, fsid=None):
@@ -393,4 +447,5 @@ if __name__ == "__main__":
     try:
         main()
     except (OSError, ValueError, ET.ParseError, subprocess.CalledProcessError) as error:
-        sys.exit(f"appliance: {error}")
+        report(f"appliance: {error}", error=True)
+        sys.exit(1)
